@@ -43,7 +43,7 @@ namespace ChilledLeves.Scheduler
             TaskMoveTo.IssuedPathfind = false;
             var r = P.navmesh.StopOwn();
             if (r.HadIssued)
-                Svc.Log.Information($"[ChilledLeves] 理符自動化自己停止，只停自己的移動：{r.Why}（取消算路={r.CancelledPathfind}、停止路徑={r.StoppedPath}）");
+                Svc.Log.Information($"[ChilledLeves] 理符自動化自己停止，只停自己的移動：{r.Why}（{r.Kind}）");
             EndRunQueues();
             return true;
         }

@@ -19,15 +19,14 @@ namespace ChilledLeves.Scheduler.Tasks
             if (IssuedPathfind && !P.navmesh.PathfindInProgress()) IssuedPathfind = false;
             if (targetPosition.Distance(Player.GameObject->Position) <= toleranceDistance)
             {
-                // 只停自己送往這個目標的路線（終點比對）；等別人的路線時被帶到這裡不停。
+                // 只停自己送的路線（vnavmesh 認擁有者）；等別人的路線時被帶到這裡不停。
                 P.navmesh.StopOwn();
                 return true;
             }
             if (P.navmesh.PathfindInProgress() || P.navmesh.IsRunning() || PlayerHandlers.IsMoving()) return false;
 
             IssuedPathfind = true;
-            if (P.navmesh.PathfindAndMoveTo(targetPosition, fly))
-                P.navmesh.NoteOwnIssued(targetPosition);
+            P.navmesh.PathfindAndMoveToOwn(targetPosition, fly);
             // 🔴 不要直接寫 vnavmesh 的全域開關:那是無主的,寫下去沒有人負責還。
             //    走 AlignCameraManager 才會在排程停止/外掛卸載時還原成使用者原本的設定。
             AlignCameraManager.SuppressNow();

@@ -137,7 +137,7 @@ public sealed class ChilledLeves : IDalamudPlugin
         if (navmesh == null) return;
         var r = navmesh.StopOwn();
         if (r.HadIssued)
-            Svc.Log.Information($"[ChilledLeves] 卸載時只停自己的移動：{r.Why}（取消算路={r.CancelledPathfind}、停止路徑={r.StoppedPath}）");
+            Svc.Log.Information($"[ChilledLeves] 卸載時只停自己的移動：{r.Why}（{r.Kind}）");
     }
 
     private void OnCommand(string command, string args)

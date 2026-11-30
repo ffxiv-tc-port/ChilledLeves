@@ -1,4 +1,5 @@
 ﻿using ECommons.EzIpcManager;
+using Dalamud.Plugin.Ipc.Exceptions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,7 +10,7 @@ using System.Xml.Linq;
 #nullable disable
 namespace ChilledLeves.IPC;
 
-public class NavmeshIPC : IVnavPort
+public class NavmeshIPC
 {
     public const string Name = "vnavmesh";
     // 這裡絕對不能指國際服的外掛庫：那裡的 vnavmesh 內部名與台服版完全相同，
@@ -18,7 +19,19 @@ public class NavmeshIPC : IVnavPort
     public NavmeshIPC()
     {
         EzIPC.Init(this, Name, SafeWrapper.AnyException);
-        own = new VnavOwnPath(this, () => Environment.TickCount64);
+        routing = new VnavOwnedRouting(
+            owner: "ChilledLeves",
+            pathfindAndMoveToOwned: (dest, fly, owner) => OwnedCall("SimpleMove.PathfindAndMoveToOwned", () => (PathfindAndMoveToOwned ?? throw new IpcNotReadyError("vnavmesh.SimpleMove.PathfindAndMoveToOwned"))(dest, fly, owner)),
+            pathfindAndMoveToLegacy: (dest, fly) => PathfindAndMoveTo(dest, fly),
+            stopIfOwner: owner => OwnedCall("Path.StopIfOwner", () => (StopIfOwner ?? throw new IpcNotReadyError("vnavmesh.Path.StopIfOwner"))(owner)),
+            legacyPathfindInProgress: () => PathfindInProgress(),
+            legacyIsRunning: () => IsRunning(),
+            legacyNumQueued: () => PathfindNumQueued(),
+            legacyCancelAll: () => PathfindCancelAll(),
+            legacyStop: () => Stop(),
+            providerLoaded: () => Svc.PluginInterface.InstalledPlugins.Any(p => p.InternalName == Name && p.IsLoaded),
+            logInfo: message => Svc.Log.Information(message),
+            nowMs: () => Environment.TickCount64);
     }
     public static bool Installed => HasPlugin(Name);
     public bool Ready
@@ -48,28 +61,47 @@ public class NavmeshIPC : IVnavPort
     [EzIPC("SimpleMove.%m")] public readonly Func<bool> PathfindInProgress;
     // 取消還在算的尋路（SimpleMove 算完才開始走，算的期間只送 Path.Stop 停不住）。舊版沒有這個端點時由 SafeWrapper 吞掉。
     [EzIPC("Nav.%m")] public readonly Action PathfindCancelAll;
-    // SafeWrapper 下端點不存在時回 0／null：0＝退回改前「自己送的還在算就取消」，null＝VnavOwnPath 照契約信旗標。
+    // SafeWrapper 下端點不存在時回 0＝退回改前「自己送的還在算就取消」。
     [EzIPC("Nav.%m")] public readonly Func<int> PathfindNumQueued;
-    [EzIPC("Path.%m")] public readonly Func<List<Vector3>> ListWaypoints;
+
+    // 帶擁有者的端點（vnavmesh a5220d3 起）。🔴 刻意 SafeWrapper.None：舊版沒有這幾支時要拿到 IpcError 才知道該退回舊端點，
+    //    AnyException 會把它吞成 false，與「提供端回 false」分不出來。
+    [EzIPC("SimpleMove.PathfindAndMoveToOwned", wrapper: SafeWrapper.None)] private readonly Func<Vector3, bool, string, bool> PathfindAndMoveToOwned;
+    [EzIPC("Path.StopIfOwner", wrapper: SafeWrapper.None)] private readonly Func<string, bool> StopIfOwner;
 
     /// <summary>ChilledLeves 自己送出的移動。只在框架執行緒讀寫。</summary>
-    private readonly VnavOwnPath own;
+    private readonly VnavOwnedRouting routing;
 
-    /// <summary><see cref="PathfindAndMoveTo"/> 送出成功後立刻呼叫（同一步）。</summary>
-    internal void NoteOwnIssued(Vector3 destination) => own.NoteIssued(destination);
+    private long ownedFaultLoggedAt = -10_000;
 
-    /// <summary>每幀呼叫：自己那一筆走完或被別人換掉就放手。沒送過時不做任何 IPC。</summary>
-    internal void ObserveOwn() => own.Observe();
+    // IpcError 照樣往上給 VnavOwnedRouting 判退回；vnavmesh 那一側自己擲的例外比照其他端點的 AnyException 當成 false（10 秒最多記一行）。
+    private bool OwnedCall(string endpoint, Func<bool> call)
+    {
+        try
+        {
+            return call();
+        }
+        catch (Exception e) when (e is not IpcError)
+        {
+            var now = Environment.TickCount64;
+            if (now - ownedFaultLoggedAt >= 10_000)
+            {
+                ownedFaultLoggedAt = now;
+                var inner = e.InnerException ?? e;
+                Svc.Log.Information($"[ChilledLeves] vnavmesh.{endpoint} 自己擲了例外，這次當成沒有成功：{inner.GetType().Name}: {inner.Message}");
+            }
+            return false;
+        }
+    }
 
-    /// <summary>只停 ChilledLeves 自己送出、還沒結束的移動；別人的路線或尋路不碰。流程自己停手時用。</summary>
-    internal VnavOwnPath.StopResult StopOwn() => own.StopOwn();
+    /// <summary>送出移動（帶擁有者版優先，舊版 vnavmesh 退回 <see cref="PathfindAndMoveTo"/>）。</summary>
+    internal bool PathfindAndMoveToOwn(Vector3 destination, bool fly) => routing.PathfindAndMoveTo(destination, fly);
 
-    bool IVnavPort.PathIsRunning() => IsRunning();
-    bool IVnavPort.SimpleMoveInProgress() => PathfindInProgress();
-    int IVnavPort.NavPathfindNumQueued() => PathfindNumQueued();
-    IReadOnlyList<Vector3> IVnavPort.PathWaypoints() => ListWaypoints();
-    void IVnavPort.PathStop() => Stop();
-    void IVnavPort.NavPathfindCancelAll() => PathfindCancelAll();
+    /// <summary>每幀呼叫：舊端點送的那一筆走完就放手。沒送過時不做任何 IPC。</summary>
+    internal void ObserveOwn() => routing.Observe();
+
+    /// <summary>只停 ChilledLeves 自己送出的移動；別人的路線或尋路不碰。流程自己停手時用。</summary>
+    internal VnavOwnedRouting.StopResult StopOwn() => routing.StopOwn();
 
     [EzIPC("Path.%m")] public readonly Action<List<Vector3>, bool> MoveTo;
     [EzIPC("Path.%m")] public readonly Action Stop;
