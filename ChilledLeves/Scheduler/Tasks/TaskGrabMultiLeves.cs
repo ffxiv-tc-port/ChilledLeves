@@ -24,7 +24,7 @@ namespace ChilledLeves.Scheduler.Tasks
             TaskInteract.Enqueue(npcID);
             P.taskManager.Enqueue(() => UpdateViableLeves(), "updating Viable Leves");
             P.taskManager.Enqueue(() => GrabLeveMulti(npcID, classButton), "Grabbing multiple leves", DConfig);
-            P.taskManager.Enqueue(() => LeaveLeveVendor(npcID), "Leaving Leve Vendor", DConfig);
+            P.taskManager.Enqueue(() => TaskGrabLeve.LeaveLeveVendor(npcID), "Leaving Leve Vendor", DConfig);
             P.taskManager.Enqueue(() => PlayerNotBusy(), "Waiting for player to not be busy", DConfig);
         }
 
@@ -139,39 +139,6 @@ namespace ChilledLeves.Scheduler.Tasks
             }
 
             return IsAllAccepted;
-        }
-
-        internal static unsafe bool? LeaveLeveVendor(uint npcID)
-        {
-            var leaveButton = LeveNPCDict[npcID].LeaveButton;
-
-            if (TryGetAddonByName<AtkUnitBase>("SelectString", out var LeveWindow) && IsAddonReady(LeveWindow))
-            {
-                if (EzThrottler.Throttle("Leaving Leve Person", 500))
-                {
-                    GenericHandlers.FireNpcMenu(npcID, "離開", leaveButton);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("GuildLeve", out var GuildLeve) && IsAddonReady(GuildLeve))
-            {
-                if (EzThrottler.Throttle("Leaving Journal Window", 500))
-                {
-                    GenericHandlers.FireCallback("GuildLeve", true, -1);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("Talk", out var TalkAddon) && IsAddonActive("Talk"))
-            {
-                if (EzThrottler.Throttle("Talk Box", 100))
-                {
-                    GenericHandlers.FireCallback("Talk", true, 0);
-                }
-            }
-            else if (PlayerNotBusy())
-            {
-                return true;
-            }
-
-            return false;
         }
     }
 }

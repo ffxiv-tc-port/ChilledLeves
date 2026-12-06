@@ -16,11 +16,8 @@ namespace ChilledLeves.IPC
         public const string Repo = "https://raw.githubusercontent.com/ffxiv-tc-port/DalamudPluginsTC/main/repo.json";
         public LifestreamIPC() => EzIPC.Init(this, Name, SafeWrapper.AnyException);
 
+        // 目前沒有呼叫點：都市傳送網改走 Lifestream 時要用（先確認台服版參數是表名還是內部名）。
         [EzIPC] public Func<string, bool> AethernetTeleport;
-        [EzIPC] public Func<uint, byte, bool> Teleport;
-        [EzIPC] public Func<bool> TeleportToHome;
-        [EzIPC] public Func<bool> TeleportToFC;
-        [EzIPC] public Func<bool> TeleportToApartment;
         [EzIPC] public Func<bool> IsBusy;
         // 刻意不宣告 ExecuteCommand：等同 /li <參數>，空參數＝跨世界傳送；要傳送用上面的具名端點。
     }

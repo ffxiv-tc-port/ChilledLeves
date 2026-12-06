@@ -1172,7 +1172,7 @@ public static unsafe class Utils
         ImGui.SetClipboardText(preCrafts);
     }
 
-    private static void CheckItems(uint itemId, int runAmount, ExcelSheet<Recipe> RecipeSheet)
+    internal static void CheckItems(uint itemId, int runAmount, ExcelSheet<Recipe> RecipeSheet)
     {
         var recipe = RecipeSheet.FirstOrDefault(r => r.ItemResult.Value.RowId == itemId);
         if (recipe.RowId == 0)

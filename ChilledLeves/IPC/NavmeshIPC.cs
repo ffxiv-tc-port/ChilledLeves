@@ -62,12 +62,6 @@ public class NavmeshIPC
     }
 
     [EzIPC("Nav.%m")] public readonly Func<bool> IsReady;
-    [EzIPC("Nav.%m")] public readonly Func<float> BuildProgress;
-    [EzIPC("Nav.%m")] public readonly Func<bool> Reload;
-    [EzIPC("Nav.%m")] public readonly Func<bool> Rebuild;
-    // 🔴 簽章必須與提供端一致：vnavmesh 的 Nav.Pathfind 回 Task<List<Vector3>>，不是 Vector3。
-    //    型別對不上時 Dalamud 擲 IpcTypeMismatchError，本檔的 SafeWrapper.AnyException 會吞掉並回 default ⇒ 靜默失效。
-    [EzIPC("Nav.%m")] public readonly Func<Vector3, Vector3, bool, Task<List<Vector3>>> Pathfind;
 
     [EzIPC("SimpleMove.%m")] public readonly Func<Vector3, bool, bool> PathfindAndMoveTo;
     [EzIPC("SimpleMove.%m")] public readonly Func<bool> PathfindInProgress;
@@ -115,13 +109,10 @@ public class NavmeshIPC
     /// <summary>只停 ChilledLeves 自己送出的移動；別人的路線或尋路不碰。流程自己停手時用。</summary>
     internal VnavOwnedRouting.StopResult StopOwn() => routing.StopOwn();
 
-    [EzIPC("Path.%m")] public readonly Action<List<Vector3>, bool> MoveTo;
     [EzIPC("Path.%m")] public readonly Action Stop;
     // 🔑 GetAlignCamera 是 AlignCameraManager 拍快照用的——沒有 getter 就只能單向寫、永不還原。
     [EzIPC("Path.%m")] public readonly Func<bool> GetAlignCamera;
     [EzIPC("Path.%m")] public readonly Action<bool> SetAlignCamera;
     [EzIPC("Path.%m")] public readonly Func<bool> IsRunning;
 
-    [EzIPC("Query.Mesh.%m")] public readonly Func<Vector3, float, float, Vector3?> NearestPoint;
-    [EzIPC("Query.Mesh.%m")] public readonly Func<Vector3, bool, float, Vector3?> PointOnFloor;
 }

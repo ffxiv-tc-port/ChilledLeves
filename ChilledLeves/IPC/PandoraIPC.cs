@@ -7,9 +7,6 @@ namespace ChilledLeves.IPC;
 public class PandoraIPC
 {
     public const string Name = "PandorasBox";
-    // 這條仍是國際服的庫，因為台服艦隊沒有 PandorasBox 的移植版可指。
-    // 這個 Repo 常數目前沒有任何引用；要接安裝按鈕之前必須先確認目標庫是台服版，否則會裝進 API15 的外掛。
-    public const string Repo = "https://love.puni.sh/ment.json";
 
     // 與 EzIPC 包裝裡的訂閱者一起取得、指向同一個通道：HasFunction 為假，正是對應方法會擲 IpcNotReadyError 的情況。
     private readonly ICallGateSubscriber<string, bool?> featureEnabledGate;
@@ -34,6 +31,5 @@ public class PandoraIPC
     [EzIPC] public readonly Func<string, bool?> GetFeatureEnabled;
     [EzIPC] public readonly Func<string, string, bool?> GetConfigEnabled;
     [EzIPC] public readonly Action<string, bool?> SetFeatureEnabled;
-    [EzIPC] public readonly Action<string, string, bool> SetConfigEnabled;
     [EzIPC] public readonly Action<string, int> PauseFeature;
 }

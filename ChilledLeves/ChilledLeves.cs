@@ -18,7 +18,6 @@ public sealed class ChilledLeves : IDalamudPlugin
     // Window's that I use, base window to the settings... need these to actually show shit 
     internal WindowSystem windowSystem;
     internal MainWindow mainWindow;
-    internal SettingsWindow settingWindow;
     internal DebugWindow debugWindow;
     internal WorkListUi workListUi;
     internal GatherModeUi gatherModeUi;
@@ -32,7 +31,6 @@ public sealed class ChilledLeves : IDalamudPlugin
     internal LifestreamIPC lifestream;
     internal NavmeshIPC navmesh;
     internal PandoraIPC pandora;
-    internal ArtisanIPC artisan;
     private StopAllIpc? stopAllIpc;
 
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring as nullable.
@@ -58,16 +56,13 @@ public sealed class ChilledLeves : IDalamudPlugin
         config = EzConfig.Init<Config>();
 
         //IPC's that are used
-        taskManager = new();
         lifestream = new();
         navmesh = new();
         pandora = new();
-        artisan = new();
 
         // all the windows
         windowSystem = new();
         mainWindow = new();
-        settingWindow = new();
         debugWindow = new();
         workListUi = new();
         gatherModeUi = new();

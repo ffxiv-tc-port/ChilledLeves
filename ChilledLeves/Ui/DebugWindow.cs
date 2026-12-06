@@ -869,44 +869,6 @@ internal class DebugWindow : Window
         }
     }
 
-    private static void CheckItems(uint itemId, int runAmount, ExcelSheet<Recipe> RecipeSheet)
-    {
-        var recipe = RecipeSheet.FirstOrDefault(r => r.ItemResult.Value.RowId == itemId);
-        if (recipe.RowId == 0)
-            return; // Not a craftable item; likely a raw mat
-
-        for (int i = 0; i < 6; i++)
-        {
-            PluginDebug($"Ingrediant[{i}]");
-
-            // Checks to see if the ingrediant is valid
-            var ingrediant = recipe.Ingredient[i].Value.RowId;
-            if (ingrediant == 0)
-                continue;
-
-            var amount = recipe.AmountIngredient[i].ToInt() * runAmount;
-
-            if (AllItems.ContainsKey(ingrediant))
-            {
-                PluginDebug($"Ingrediant: {ingrediant} exist currently, updating amount");
-                AllItems[ingrediant] += amount;
-            }
-            else if (!AllItems.ContainsKey(ingrediant))
-            {
-                PluginDebug($"Ingrediant: {ingrediant} does not exist, adding to list");
-                AllItems.Add(ingrediant, amount);
-            }
-
-            var subRecipe = RecipeSheet.FirstOrDefault(r => r.ItemResult.Value.RowId == ingrediant);
-            if (subRecipe.RowId != 0)
-            {
-                // If the item is a recipe, check the recipe sheet for all ingredients
-                CheckItems(ingrediant, runAmount, RecipeSheet);
-            }
-        }
-
-    }
-
     #endregion
 
     private void TaskManagerDebug()
