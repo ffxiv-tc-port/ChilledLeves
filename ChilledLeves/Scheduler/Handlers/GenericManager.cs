@@ -14,6 +14,11 @@ namespace ChilledLeves.Scheduler.Handlers
         private static List<int> SlotsFilled { get; set; } = new();
         // 已排入佇列、還沒跑完的格子：同一格不重排。佇列空了就清（逾時被丟掉的格子下一幀重排）。
         private static readonly HashSet<int> SlotsQueued = new();
+        // 這一張已按過交納：Request 關閉中的那幾幀不再進 ConfirmOrAbort（AddonPressGuard 保留當第二道防線）。Reset 時清；
+        // 按下後 HandOverRetryMs 還沒關就照舊重試（等同改前由守衛逃生口放行的那條路）。
+        private const long HandOverRetryMs = 3000;
+        private static bool handedOver;
+        private static long handedOverAt;
 
         /// <summary>清掉逐格點選佇列與「已填格」紀錄；所有停止入口都走這一支。只在框架執行緒呼叫。</summary>
         /// <remarks>只清佇列不清紀錄的話，交納視窗開著時停止再開始，殘留的已填格會讓剩下的格子永遠不點。</remarks>
@@ -22,6 +27,7 @@ namespace ChilledLeves.Scheduler.Handlers
             TaskManager.Abort();
             SlotsFilled.Clear();
             SlotsQueued.Clear();
+            handedOver = false;
         }
 
         private static bool? ConfirmOrAbort(AddonRequest* addon)
@@ -113,7 +119,12 @@ namespace ChilledLeves.Scheduler.Handlers
                         if (!TaskManager.IsBusy) SlotsQueued.Clear();
                         for (var i = 1; i <= addon3->EntryCount; i++)
                         {
-                            if (SlotsFilled.Contains(addon3->EntryCount)) ConfirmOrAbort(addon3);
+                            if ((!handedOver || Environment.TickCount64 - handedOverAt >= HandOverRetryMs)
+                                && SlotsFilled.Contains(addon3->EntryCount) && ConfirmOrAbort(addon3) == true)
+                            {
+                                handedOver = true;
+                                handedOverAt = Environment.TickCount64;
+                            }
                             if (SlotsFilled.Contains(i)) return;
                             if (!SlotsQueued.Add(i)) continue;
                             var val = i;
