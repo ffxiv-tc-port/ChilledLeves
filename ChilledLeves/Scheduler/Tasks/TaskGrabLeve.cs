@@ -52,7 +52,7 @@ namespace ChilledLeves.Scheduler.Tasks
             {
                 if (EzThrottler.Throttle("Accepting the leve", 500))
                 {
-                    GenericHandlers.FireCallback("SelectYesno", true, 0);
+                    GenericHandlers.FireSelectYesno("接理符");
                 }
             }
             else if (TryGetAddonMaster<GuildLeve>("GuildLeve", out var m) && m.IsAddonReady)

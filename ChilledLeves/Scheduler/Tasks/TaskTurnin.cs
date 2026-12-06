@@ -114,7 +114,7 @@ namespace ChilledLeves.Scheduler.Tasks
                 if (EzThrottler.Throttle("SelectYes to HQ", 100))
                 {
                     PluginVerbos("Re-confirming that you want to turn in HQ");
-                    GenericHandlers.FireCallback("SelectYesno", true, 0);
+                    GenericHandlers.FireSelectYesno("交納：確認交 HQ");
                 }
             }
             else if (TryGetAddonByName<AtkUnitBase>("JournalResult", out var JournalAccept) && IsAddonReady(JournalAccept))

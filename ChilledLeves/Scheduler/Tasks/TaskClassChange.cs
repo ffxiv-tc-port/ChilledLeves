@@ -43,7 +43,7 @@ namespace ChilledLeves.Scheduler.Tasks
                         {
                             if (TryGetAddonByName<AtkUnitBase>("SelectYesno", out var selectYesno) && IsAddonActive("SelectYesno"))
                             {
-                                GenericHandlers.FireCallback("SelectYesno", true, 0);
+                                GenericHandlers.FireSelectYesno("換職業：套裝缺主手");
                             }
                             else
                             {
