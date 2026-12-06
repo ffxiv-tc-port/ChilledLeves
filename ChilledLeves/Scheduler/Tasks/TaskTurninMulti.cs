@@ -17,7 +17,9 @@ namespace ChilledLeves.Scheduler.Tasks
                 var leveName = LeveDictionary[leveId].LeveName;
                 var npcZone = LeveNPCDict[turninNPC].ZoneID;
 
-                if (npcZone == zoneId && IsAccepted(leveId))
+                // 已接但材料不夠的不排：排了只會卡在交納視窗，等 2 分鐘逾時停機。
+                if (npcZone == zoneId && IsAccepted(leveId)
+                    && GetItemCount((int)CraftDictionary[leveId].ItemID) >= CraftDictionary[leveId].TurninAmount)
                 {
                     P.taskManager.Enqueue(() => PluginInfo($"Starting the turnin process for LeveID: {leveId} | Levename: {leveName}"), "Log Message");
                     TaskTarget.Enqueue(turninNPC);

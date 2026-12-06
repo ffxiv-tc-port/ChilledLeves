@@ -48,6 +48,14 @@ namespace ChilledLeves.Scheduler
             return true;
         }
 
+        /// <summary>排程自己判定該停（清單做完、沒額度、沒有可做的理符）：照 <see cref="StopBySelf"/> 停，log 與聊天欄各一行。</summary>
+        private static void StopBySelfWithNotice(string logLine, string chatLine)
+        {
+            StopBySelf();
+            Svc.Log.Information(logLine);
+            Svc.Chat.Print(chatLine);
+        }
+
         private static void EndRunFlags()
         {
             EnableTicking = false;
@@ -60,7 +68,14 @@ namespace ChilledLeves.Scheduler
             P.taskManager.Abort();
             // 交納視窗逐格點選是另一個自己跑的佇列，不清的話停止後仍會繼續點。
             Handlers.GenericManager.Reset();
-            
+            Handlers.StuckStop.Reset();
+            CurrentLeve = 0;
+            ReturnCycledToWorkList();
+        }
+
+        /// <summary>把這一輪移出工作清單的項目併回（跳過的照原次數放回；做完的依 <see cref="KeepLeves"/>）。</summary>
+        internal static void ReturnCycledToWorkList()
+        {
             foreach (var kpd in ListCycled)
             {
                 if (!C.workList.Any(e => e.LeveID == kpd.LeveID))
@@ -79,6 +94,8 @@ namespace ChilledLeves.Scheduler
             ListCycled.Clear();
         }
 
+        /// <summary>最近一次排程決策的理符（給 <see cref="Handlers.StuckStop"/> 判「同一張連續逾時」）；停止時歸零。</summary>
+        internal static uint CurrentLeve;
         internal static string CurrentProcess = "";
         internal static bool KeepLeves = false;
         internal static bool GatheringMode = false;
@@ -198,7 +215,15 @@ namespace ChilledLeves.Scheduler
                                             bool isLevel = LeveDictionary[templeve].Level <= Player.GetUnsyncedLevel((Job)LeveDictionary[templeve].EcomJob);
                                             bool canTurnin = currentAmount >= necessaryAmount;
 
-                                            if (canTurnin && isLevel)
+                                            // 還沒接、花費大於剩餘額度（大規模理符要 10 點）：比照材料不夠移出、改試下一張，停止時放回。
+                                            if (canTurnin && isLevel && !IsAccepted(templeve) && LeveDictionary[templeve].AllowanceCost > Allowances)
+                                            {
+                                                PluginInfo($"[ChilledLeves] 理符「{LeveDictionary[templeve].LeveName}」（{templeve}）要 {LeveDictionary[templeve].AllowanceCost} 點額度，目前只剩 {Allowances}，先移出工作清單，停止時會放回。");
+                                                if (!ListCycled.Any(e => e.LeveID == entry.LeveID))
+                                                    ListCycled.Add(new LeveEntry { LeveID = entry.LeveID, InputValue = entry.InputValue });
+                                                workList.RemoveAt(i--);
+                                            }
+                                            else if (canTurnin && isLevel)
                                             {
                                                 if (LogGate.VerboseEnabled)
                                                     PluginVerbos("You have the necessary amount/is the proper level to run this leve. Grabbing/Turning In");
@@ -222,6 +247,7 @@ namespace ChilledLeves.Scheduler
                                 if (hasLeves || readyForTurnin)
                                 {
                                     PluginLog.Information($"Cost: {LeveDictionary[leve].AllowanceCost} | Current Amount: {Allowances}");
+                                    CurrentLeve = leve;
 
                                     if (IsAccepted(leve))
                                     {
@@ -309,24 +335,38 @@ namespace ChilledLeves.Scheduler
                                             TaskTeleport.Enqueue(aetheryte, zoneID);
                                         }
                                     }
-                                    else if (Allowances == 0)
+                                    else
                                     {
-                                        PluginVerbos("Somehow, you got here??? Not sure how but. Disabling the plugin");
-                                        StopBySelf();
+                                        // 上面的移出已排除「未接且額度不夠」；走到這裡＝判斷有漏，停下來說清楚，不要空轉。
+                                        StopBySelfWithNotice(
+                                            $"[ChilledLeves] 理符 {leve} 既不能交也不能接（花費 {LeveDictionary[leve].AllowanceCost}、額度 {Allowances}），停止理符自動化。",
+                                            "[Chilled Leves] The leve run was stopped because the next leve could neither be turned in nor accepted. Leve allowances left: ??.".Loc(Allowances));
                                     }
                                 }
                             }
                             else
                             {
-                                if (Allowances == 0)
+                                var skipped = ListCycled.Any(e => e.InputValue != 0);
+                                if (skipped && Allowances == 0)
                                 {
-                                    PluginVerbos("HEY. YOU HAVE NO LEVES FOOL.");
+                                    StopBySelfWithNotice("[ChilledLeves] 理符額度用完，停止理符自動化並把沒做的放回清單。",
+                                        "[Chilled Leves] You have no leve allowances left, so the leve run was stopped and the remaining leves were put back on the worklist.".Loc());
                                 }
-                                else if (C.workList.Count == 0)
+                                else if (skipped)
                                 {
-                                    PluginVerbos("You have completed your list, stopping the plugin");
+                                    StopBySelfWithNotice($"[ChilledLeves] 工作清單剩下的理符這次都做不了（跳過 {ListCycled.Count(e => e.InputValue != 0)} 張），停止理符自動化並放回清單。",
+                                        "[Chilled Leves] None of the remaining leves on the worklist can be done right now (not enough items, level too low, not enough allowances, or not offered by the NPC), so the leve run was stopped and they were put back on the worklist. Leve allowances left: ??.".Loc(Allowances));
                                 }
-                                StopBySelf();
+                                else if (ListCycled.Count == 0)
+                                {
+                                    StopBySelfWithNotice("[ChilledLeves] 工作清單是空的，停止理符自動化。",
+                                        "[Chilled Leves] The worklist is empty, so the leve run was stopped.".Loc());
+                                }
+                                else
+                                {
+                                    StopBySelfWithNotice("[ChilledLeves] 工作清單做完了，停止理符自動化。",
+                                        "[Chilled Leves] The worklist is finished, so the leve run was stopped.".Loc());
+                                }
                             }
                         }
                         else if (GatheringMode)
@@ -386,6 +426,9 @@ namespace ChilledLeves.Scheduler
                                         }
                                     }
                                 }
+
+                                if (isReadyforTurnin || canGrab)
+                                    CurrentLeve = leveId;
 
                                 if (!isReadyforTurnin && canGrab)
                                 {
@@ -471,10 +514,15 @@ namespace ChilledLeves.Scheduler
                                         TaskTeleport.Enqueue(aetheryte, zoneID);
                                     }
                                 }
+                                else if (SelectedLeves.Count == 0)
+                                {
+                                    StopBySelfWithNotice($"[ChilledLeves] 採集模式：所選委託人（{C.SelectedNpcId}）與職業類型（{C.ClassJobType}）沒有支援的理符，停止理符自動化。",
+                                        "[Chilled Leves] The selected NPC and class have no supported leves, so the leve run was stopped.".Loc());
+                                }
                                 else
                                 {
-                                    PluginVerbos("Stopping the plugin, no potentional leves");
-                                    SchedulerMain.StopBySelf();
+                                    StopBySelfWithNotice($"[ChilledLeves] 採集模式：{SelectedLeves.Count} 張候選理符目前都不能接或交（額度 {Allowances}），停止理符自動化。",
+                                        "[Chilled Leves] None of the leves for the selected NPC can be accepted or turned in right now (not enough items, level too low, or not enough allowances), so the leve run was stopped. Leve allowances left: ??.".Loc(Allowances));
                                 }
                             }
                         }

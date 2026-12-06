@@ -74,7 +74,12 @@ public sealed class ChilledLeves : IDalamudPlugin
         alertUi = new();
         alertSettings = new();
 
-        taskManager = new(new(abortOnTimeout: true, timeLimitMS: 20000, showDebug: true));
+        // 佇列要在下面的 Tick 之前訂閱 Framework.Update：任務在同一幀先跑，StuckStop 的要求才趕得上同一幀的 ProcessPending。
+        taskManager = new(new(abortOnTimeout: true, timeLimitMS: 20000, showDebug: true)
+        {
+            OnTaskTimeout = StuckStop.OnTimeout,
+            OnTaskCompletion = StuckStop.OnCompletion,
+        });
         Svc.PluginInterface.UiBuilder.Draw += windowSystem.Draw;
         Svc.PluginInterface.UiBuilder.OpenMainUi += () =>
         {
@@ -102,6 +107,7 @@ public sealed class ChilledLeves : IDalamudPlugin
         navmesh.ObserveOwn();
         stopAllIpc?.ProcessPending();
         Scheduler.Handlers.StepTimeoutStop.ProcessPending();
+        StuckStop.ProcessPending();
         if (SchedulerMain.AreWeTicking && Svc.Objects.LocalPlayer != null)
         {
             SchedulerMain.Tick();

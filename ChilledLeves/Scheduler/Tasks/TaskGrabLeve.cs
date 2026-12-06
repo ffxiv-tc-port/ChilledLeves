@@ -11,10 +11,6 @@ namespace ChilledLeves.Scheduler.Tasks
 {
     internal static class TaskGrabLeve
     {
-        private static uint FishLeve = 0;
-
-        private static Dictionary<uint, string> FisherDictionary = new Dictionary<uint, string>();
-
         internal static void Enqueue(uint leveID, uint npcID, int classButton)
         {
             P.taskManager.Enqueue(() => PluginLog.Information($"Leve Type is: {LeveDictionary[leveID].JobAssignmentType}"), "Log Message");
@@ -23,38 +19,10 @@ namespace ChilledLeves.Scheduler.Tasks
             var jobType = LeveDictionary[leveID].JobAssignmentType;
             P.taskManager.Enqueue(() => PluginLog.Information($"Job Type is: {jobType}"), "Log Message");
 
-            if (jobType == 4)
-            {
-                P.taskManager.Enqueue(() => PluginLog.Information($"Fisher leve Detected"), "Log Message");
-                P.taskManager.Enqueue(() => UpdateFisherLeves(), "Updating fisher Leves");
-                P.taskManager.Enqueue(() => GrabFisher((ushort)leveID, npcID, classButton), "Grabbing fisher leves", DConfig);
-            }
-            else
-            {
-                P.taskManager.Enqueue(() => PluginLog.Information($"Non Fisher leve Detected"), "Log Message");
-                P.taskManager.Enqueue(() => GrabLeve((ushort)leveID, npcID, classButton), "Grab Leve Task", DConfig);
-            }
+            // 釣魚理符也走 GrabLeve：只接排程選中的這一張，委託人那裡沒有就移出清單（停止時放回）。
+            P.taskManager.Enqueue(() => GrabLeve((ushort)leveID, npcID, classButton), "Grab Leve Task", DConfig);
             P.taskManager.Enqueue(() => LeaveLeveVendor(npcID), "leaving Leve Vendor", DConfig);
             P.taskManager.Enqueue(() => PlayerNotBusy(), "Leaving Leve Vendor", DConfig);
-        }
-
-        internal static void UpdateFisherLeves()
-        {
-            FisherDictionary.Clear();
-            foreach (var leve in C.workList)
-            {
-                // FisherDictionary is cleared on entry, so its ContainsKey guard says nothing
-                // about LeveDictionary - the two have different key sets (C.workList is
-                // persisted config, LeveDictionary is rebuilt from the sheet). Skip anything we
-                // cannot resolve instead of throwing out of the task.
-                if (!LeveDictionary.TryGetValue(leve.LeveID, out var leveData))
-                    continue;
-
-                if (!FisherDictionary.ContainsKey(leve.LeveID) && leveData.JobAssignmentType == 4)
-                {
-                    FisherDictionary.Add(leve.LeveID, leveData.LeveName);
-                }
-            }
         }
 
         internal static unsafe bool? GrabLeve(ushort leveID, uint npcID, int classButton)
@@ -148,82 +116,6 @@ namespace ChilledLeves.Scheduler.Tasks
             return false;
         }
 
-        internal static unsafe bool? GrabFisher(ushort leveID, uint npcID, int classButton)
-        {
-            var LeveName = LeveDictionary[leveID].LeveName;
-            var craftButton = LeveNPCDict[npcID].CrafterButton;
-
-            if (IsAccepted(leveID) || IsAccepted(FishLeve))
-            {
-                return true;
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("Talk", out var TalkAddon) && IsAddonActive("Talk"))
-            {
-                if (EzThrottler.Throttle("Talk Box", 100))
-                {
-                    GenericHandlers.FireCallback("Talk", true, 0);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("SelectString", out var LeveWindow) && IsAddonReady(LeveWindow))
-            {
-                if (EzThrottler.Throttle("Opening the Levequests Window", 100))
-                {
-                    GenericHandlers.FireNpcMenu(npcID, "理符類別", classButton);
-                }
-            }
-            else if (TryGetAddonMaster<GuildLeve>("GuildLeve", out var m) && m.IsAddonReady)
-            {
-                HashSet<uint> PotentionalLeves = new HashSet<uint>();
-                var entries = m.Levequests;
-                var entryIds = new uint[entries.Length];
-
-                for (var i = 0; i < entries.Length; i++)
-                {
-                    var l = entries[i];
-                    entryIds[i] = ResolveListedLeveId(l.Name, l.Level, npcID);
-                    if (entryIds[i] != 0)
-                        PotentionalLeves.Add(entryIds[i]);
-                    if (LogGate.DebugEnabled)
-                        PluginDebug($"Potentional Leves: {l.Name} [{entryIds[i]}]");
-                }
-
-                string? firstLeve = GetFirstLeve(PotentionalLeves);
-
-                if (firstLeve != null)
-                {
-                    var sharedName = IsSharedLeveName(firstLeve);
-                    for (var i = 0; i < entries.Length; i++)
-                    {
-                        var l = entries[i];
-                        if (entryIds[i] == FishLeve)
-                        {
-                            if (TryGetAddonMaster<AddonMaster.JournalDetail>("JournalDetail", out var det) && det.IsAddonReady)
-                            {
-                                if (GetNodeText("JournalDetail", 19) != firstLeve
-                                    || (sharedName && GuildLeve.LastSelectedLeveId != FishLeve))
-                                {
-                                    if (EzThrottler.Throttle("Selecting the Leve"))
-                                        l.Select(FishLeve);
-                                }
-                                else if (GetNodeText("JournalDetail", 19) == firstLeve)
-                                {
-                                    if (EzThrottler.Throttle("Accepting leve"))
-                                    {
-                                        {
-                                            PluginDebug($"Grabbing the leve: {FishLeve}");
-                                            GenericHandlers.FireCallback("JournalDetail", true, 3, (int)FishLeve);
-                                        }
-                                    }
-                                }
-
-                            }
-                        }
-                    }
-                }
-            }
-            return false;
-        }
-
         internal static unsafe bool? LeaveLeveVendor(uint npcID)
         {
             var leaveButton = LeveNPCDict[npcID].LeaveButton;
@@ -255,24 +147,6 @@ namespace ChilledLeves.Scheduler.Tasks
             }
 
             return false;
-        }
-
-        private static string? GetFirstLeve(HashSet<uint> PotentionalLeves)
-        {
-            var leve = LeveDictionary
-                        .Where(kvp => PotentionalLeves.Contains(kvp.Key) && (CraftDictionary[kvp.Key].TurninAmount <= CraftDictionary[kvp.Key].CurrentItemAmount))
-                        .FirstOrDefault();
-
-            if (!LeveDictionary.ContainsKey(leve.Key))
-            {
-                FishLeve = 0;
-                return null;
-            }
-            else
-            {
-                FishLeve = leve.Key;
-                return leve.Value.LeveName;
-            }
         }
     }
 }

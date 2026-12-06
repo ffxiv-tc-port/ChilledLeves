@@ -99,7 +99,7 @@ namespace ChilledLeves.Scheduler.Tasks
                         if (GenericThrottle && LogGate.VerboseEnabled)
                             PluginVerbos($"Leve {leveMatch.Value}: Accepted? {IsAccepted(leveId)}");
                         // if 3 <= 2
-                        if (itemAmountRequired <= itemAmountHave && !IsAccepted(leveId) && Allowances > 0)
+                        if (itemAmountRequired <= itemAmountHave && !IsAccepted(leveId) && LeveDictionary[leveId].AllowanceCost <= Allowances)
                         {
                             if (GenericThrottle && LogGate.VerboseEnabled)
                             PluginVerbos($"Leve: {leveName} [{leveId}] has not been picked up yet");
