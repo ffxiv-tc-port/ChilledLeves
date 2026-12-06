@@ -1,5 +1,6 @@
 ﻿using ChilledLeves.Scheduler;
 using ChilledLeves.Utilities;
+using Dalamud.Interface.Colors;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Utility.Raii;
 using System;
@@ -57,12 +58,17 @@ internal class GatherModeUi : Window
 
     #region Gathering Specific Planner
 
-    private static List<uint> npcIds = LeveDictionary.Values
+    // 第一次畫的時候才組：LeveDictionary 由 MainWindow 建構子填，型別初始化時不保證已填。
+    private static List<uint>? npcIds;
+    private static List<uint> NpcIds => npcIds is { Count: > 0 } ? npcIds : npcIds = LeveDictionary.Values
         .Select(x => x.LeveVendorID)
         .Distinct()
         .ToList();
 
-    private static List<string> classSelectList = new List<string>() { LeveTypeDict[2].LeveClassType, LeveTypeDict[3].LeveClassType, LeveTypeDict[4].LeveClassType };
+    /// <summary>採集模式實際支援的理符類型：PopulateDictionary 只收 CraftFisherJobs（4～12），採掘師（2）、園藝師（3）的理符不在字典裡。</summary>
+    private static readonly uint[] SupportedGatherClassTypes = [4];
+    private static bool IsSupportedGatherClass(uint classType) => SupportedGatherClassTypes.Contains(classType);
+    private static string ClassTypeLabel(uint classType) => LeveTypeDict.TryGetValue(classType, out var t) ? t.LeveClassType : classType.ToString();
     private static List<string> RunUntilList = new List<string>() { "Lv.", "All Leves Complete", "Just Because" };
 
     private static void CenterTextV2(string text)
@@ -83,23 +89,7 @@ internal class GatherModeUi : Window
         // Get theme setting (but don't set window styles - Draw method handles that)
         bool usingIceTheme = C.UseIceTheme;
         
-        // Populate SelectedLeves based on current selections
-        // This ensures the leve list is always up to date
-        SelectedLeves.Clear();
-        foreach (var kdp in LeveDictionary)
-        {
-            var leveID = kdp.Key;
-            var leveVendorId = kdp.Value.LeveVendorID;
-            var jobAssignment = kdp.Value.JobAssignmentType;
-            
-            if (leveVendorId == C.SelectedNpcId && jobAssignment == C.ClassJobType)
-            {
-                if (!SelectedLeves.Contains(leveID))
-                {
-                    SelectedLeves.Add(leveID);
-                }
-            }
-        }
+        RefreshSelectedLeves();
         
         // Navigation buttons section with StyleScope for guaranteed cleanup
         if (usingIceTheme)
@@ -317,8 +307,12 @@ internal class GatherModeUi : Window
     // Extract table content drawing to separate method for better organization
     private static void DrawGatheringTableContent()
     {
-        foreach (var kdp in LeveDictionary)
+        // SelectedLeves 就是下面「委託人＋類型」篩選的結果、順序同字典：不必每幀走完整個字典。
+        foreach (var selectedId in SelectedLeves)
         {
+            if (!LeveDictionary.TryGetValue(selectedId, out var selectedData))
+                continue;
+            var kdp = new KeyValuePair<uint, LeveDataDict>(selectedId, selectedData);
             var leveID = kdp.Key;
             var leveLevel = kdp.Value.Level;
             var leveName = kdp.Value.LeveName;
@@ -398,7 +392,7 @@ internal class GatherModeUi : Window
     private static void DrawGatheringButtons(float buttonHeight)
     {
         // Drawing start button
-        using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
+        using (ImRaii.Disabled(SchedulerMain.AreWeTicking || !IsSupportedGatherClass(C.ClassJobType)))
         {
             if (ImGui.Button("Start Gathering Leves".Loc(), new Vector2(ImGui.GetContentRegionAvail().X, buttonHeight)))
             {
@@ -435,18 +429,20 @@ internal class GatherModeUi : Window
             using var textStyle = new ThemeHelper.StyleScope();
             textStyle.PushColor(ImGuiCol.Text, ThemeHelper.FrostWhite);
 
-            if (ImGui.Button("Open NPC Selection".Loc()))
+            using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
             {
-                ImGui.OpenPopup("NPC Selection Popup"); // Open the popup when the selectable is clicked
+                if (ImGui.Button("Open NPC Selection".Loc()))
+                    ImGui.OpenPopup("NPC Selection Popup"); // Open the popup when the selectable is clicked
             }
             ImGui.SameLine();
             ImGui.Text(selectableText);
         }
         else
         {
-            if (ImGui.Button("Open NPC Selection".Loc()))
+            using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
             {
-                ImGui.OpenPopup("NPC Selection Popup"); // Open the popup when the selectable is clicked
+                if (ImGui.Button("Open NPC Selection".Loc()))
+                    ImGui.OpenPopup("NPC Selection Popup"); // Open the popup when the selectable is clicked
             }
 
             ImGui.SameLine();
@@ -456,49 +452,62 @@ internal class GatherModeUi : Window
         // NPC Selection Popup - NO ID SCOPE to avoid breaking popup behavior
         if (ImGui.BeginPopup("NPC Selection Popup"))
         {
-            SelectedLeves.Clear();
-            
-            // Create a table inside the popup
-            if (usingIceTheme)
+            // 執行中換委託人＝排程下一輪換一組理符：彈窗照開，但選不了。
+            using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
             {
-                // Use StyleScope for guaranteed cleanup of styles
-                using (var tableStyles = new ThemeHelper.StyleScope())
+                // Create a table inside the popup
+                if (usingIceTheme)
                 {
-                    // Add styling for the table with proper cleanup
-                    tableStyles.PushColor(ImGuiCol.TableHeaderBg, ThemeHelper.DeepIceBlue)
-                              .PushColor(ImGuiCol.Header, ThemeHelper.HeaderBg)
-                              .PushColor(ImGuiCol.HeaderHovered, ThemeHelper.HeaderHovered)
-                              .PushColor(ImGuiCol.HeaderActive, ThemeHelper.HeaderActive);
-                    
-                    if (ImGui.BeginTable("NPC Table", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg))
+                    // Use StyleScope for guaranteed cleanup of styles
+                    using (var tableStyles = new ThemeHelper.StyleScope())
                     {
-                        // Define column widths
-                        ImGui.TableSetupColumn("NPC Name".Loc() + "###NpcPickerName", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
-                        ImGui.TableSetupColumn("Level".Loc() + "###NpcPickerLevel", ImGuiTableColumnFlags.WidthFixed, 50f.Scale());
-                        ImGui.TableSetupColumn("Location".Loc() + "###NpcPickerLocation", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
-                        ImGui.TableHeadersRow();
-                        
-                        // Loop through each NPC ID and display their name and location in the table
-                        foreach (var npcId in npcIds)
+                        // Add styling for the table with proper cleanup
+                        tableStyles.PushColor(ImGuiCol.TableHeaderBg, ThemeHelper.DeepIceBlue)
+                                  .PushColor(ImGuiCol.Header, ThemeHelper.HeaderBg)
+                                  .PushColor(ImGuiCol.HeaderHovered, ThemeHelper.HeaderHovered)
+                                  .PushColor(ImGuiCol.HeaderActive, ThemeHelper.HeaderActive);
+                    
+                        if (ImGui.BeginTable("NPC Table", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg))
                         {
-                            string npcName = NPCName(npcId); // Get NPC name
-                            string npcLocation = ZoneName(LeveNPCDict[npcId].ZoneID); // Get NPC location
-        
-                            // Create the row
-                            ImGui.TableNextRow();
-                            ImGui.TableSetColumnIndex(0);
-                            
-                            // Highlight the selected NPC with the ice theme
-                            bool isSelected = npcId == C.SelectedNpcId;
-                            if (isSelected)
+                            // Define column widths
+                            ImGui.TableSetupColumn("NPC Name".Loc() + "###NpcPickerName", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
+                            ImGui.TableSetupColumn("Level".Loc() + "###NpcPickerLevel", ImGuiTableColumnFlags.WidthFixed, 50f.Scale());
+                            ImGui.TableSetupColumn("Location".Loc() + "###NpcPickerLocation", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
+                            ImGui.TableHeadersRow();
+                        
+                            // Loop through each NPC ID and display their name and location in the table
+                            foreach (var npcId in NpcIds)
                             {
-                                using (var rowStyle = new ThemeHelper.StyleScope())
+                                string npcName = NPCName(npcId); // Get NPC name
+                                string npcLocation = ZoneName(LeveNPCDict[npcId].ZoneID); // Get NPC location
+        
+                                // Create the row
+                                ImGui.TableNextRow();
+                                ImGui.TableSetColumnIndex(0);
+                            
+                                // Highlight the selected NPC with the ice theme
+                                bool isSelected = npcId == C.SelectedNpcId;
+                                if (isSelected)
                                 {
-                                    rowStyle.PushColor(ImGuiCol.Header, ThemeHelper.HeaderBg)
-                                           .PushColor(ImGuiCol.HeaderHovered, ThemeHelper.HeaderHovered)
-                                           .PushColor(ImGuiCol.HeaderActive, ThemeHelper.HeaderActive);
+                                    using (var rowStyle = new ThemeHelper.StyleScope())
+                                    {
+                                        rowStyle.PushColor(ImGuiCol.Header, ThemeHelper.HeaderBg)
+                                               .PushColor(ImGuiCol.HeaderHovered, ThemeHelper.HeaderHovered)
+                                               .PushColor(ImGuiCol.HeaderActive, ThemeHelper.HeaderActive);
                                            
-                                    if (ImGui.Selectable(npcName, true))
+                                        if (ImGui.Selectable(npcName, true))
+                                        {
+                                            C.SelectedNpcId = npcId; // Update selected NPC ID
+                                            C.SelectedNpcName = npcName; // Update selected NPC Name
+                                            C.LocationName = npcLocation;
+                                            C.Save();
+                                            ImGui.CloseCurrentPopup(); // Close the popup after selection
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    if (ImGui.Selectable(npcName, false))
                                     {
                                         C.SelectedNpcId = npcId; // Update selected NPC ID
                                         C.SelectedNpcName = npcName; // Update selected NPC Name
@@ -507,17 +516,58 @@ internal class GatherModeUi : Window
                                         ImGui.CloseCurrentPopup(); // Close the popup after selection
                                     }
                                 }
-                            }
-                            else
-                            {
-                                if (ImGui.Selectable(npcName, false))
+
+                                ImGui.TableSetColumnIndex(1);
+                                string leveLevels = "";
+                                if (C.ClassJobType == 4)
                                 {
-                                    C.SelectedNpcId = npcId; // Update selected NPC ID
-                                    C.SelectedNpcName = npcName; // Update selected NPC Name
-                                    C.LocationName = npcLocation;
-                                    C.Save();
-                                    ImGui.CloseCurrentPopup(); // Close the popup after selection
+                                    leveLevels = LeveNPCDict[npcId].FshLeveLevels;
                                 }
+                                else if (C.ClassJobType == 3)
+                                {
+                                    leveLevels = LeveNPCDict[npcId].BtnLeveLevels;
+                                }
+                                else if (C.ClassJobType == 2)
+                                {
+                                    leveLevels = LeveNPCDict[npcId].MinLeveLevels;
+                                }
+                                CenterTextV2(leveLevels);
+        
+                                ImGui.TableSetColumnIndex(2);
+                                ImGui.Text(npcLocation); // Display NPC location in the second column
+                            }
+        
+                            ImGui.EndTable(); // End the table
+                        }
+                    } // StyleScope automatically cleans up all styles when disposed
+                }
+                else
+                {
+                    // Non-themed table
+                    if (ImGui.BeginTable("NPC Table", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg))
+                    {
+                        // Define column widths
+                        ImGui.TableSetupColumn("NPC Name".Loc() + "###NpcPickerName", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
+                        ImGui.TableSetupColumn("Level".Loc() + "###NpcPickerLevel", ImGuiTableColumnFlags.WidthFixed, 50f.Scale());
+                        ImGui.TableSetupColumn("Location".Loc() + "###NpcPickerLocation", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
+                        ImGui.TableHeadersRow();
+    
+                        // Loop through each NPC ID and display their name and location in the table
+                        foreach (var npcId in NpcIds)
+                        {
+                            string npcName = NPCName(npcId); // Get NPC name
+                            string npcLocation = ZoneName(LeveNPCDict[npcId].ZoneID); // Get NPC location
+    
+                            // Create the row
+                            ImGui.TableNextRow();
+                            ImGui.TableSetColumnIndex(0);
+                            if (ImGui.Selectable(npcName, npcId == C.SelectedNpcId)) // Check if it's the selected item
+                            {
+                                C.SelectedNpcId = npcId; // Update selected NPC ID
+                                C.SelectedNpcName = npcName; // Update selected NPC Name
+                                C.LocationName = npcLocation;
+                                C.Save();
+                                ImGui.CloseCurrentPopup(); // Close the popup after selection
                             }
 
                             ImGui.TableSetColumnIndex(1);
@@ -535,68 +585,16 @@ internal class GatherModeUi : Window
                                 leveLevels = LeveNPCDict[npcId].MinLeveLevels;
                             }
                             CenterTextV2(leveLevels);
-        
+
                             ImGui.TableSetColumnIndex(2);
                             ImGui.Text(npcLocation); // Display NPC location in the second column
                         }
-        
+    
                         ImGui.EndTable(); // End the table
                     }
-                } // StyleScope automatically cleans up all styles when disposed
-            }
-            else
-            {
-                // Non-themed table
-                if (ImGui.BeginTable("NPC Table", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg))
-                {
-                    // Define column widths
-                    ImGui.TableSetupColumn("NPC Name".Loc() + "###NpcPickerName", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
-                    ImGui.TableSetupColumn("Level".Loc() + "###NpcPickerLevel", ImGuiTableColumnFlags.WidthFixed, 50f.Scale());
-                    ImGui.TableSetupColumn("Location".Loc() + "###NpcPickerLocation", ImGuiTableColumnFlags.WidthFixed, 200f.Scale());
-                    ImGui.TableHeadersRow();
-    
-                    // Loop through each NPC ID and display their name and location in the table
-                    foreach (var npcId in npcIds)
-                    {
-                        string npcName = NPCName(npcId); // Get NPC name
-                        string npcLocation = ZoneName(LeveNPCDict[npcId].ZoneID); // Get NPC location
-    
-                        // Create the row
-                        ImGui.TableNextRow();
-                        ImGui.TableSetColumnIndex(0);
-                        if (ImGui.Selectable(npcName, npcId == C.SelectedNpcId)) // Check if it's the selected item
-                        {
-                            C.SelectedNpcId = npcId; // Update selected NPC ID
-                            C.SelectedNpcName = npcName; // Update selected NPC Name
-                            C.LocationName = npcLocation;
-                            C.Save();
-                            ImGui.CloseCurrentPopup(); // Close the popup after selection
-                        }
-
-                        ImGui.TableSetColumnIndex(1);
-                        string leveLevels = "";
-                        if (C.ClassJobType == 4)
-                        {
-                            leveLevels = LeveNPCDict[npcId].FshLeveLevels;
-                        }
-                        else if (C.ClassJobType == 3)
-                        {
-                            leveLevels = LeveNPCDict[npcId].BtnLeveLevels;
-                        }
-                        else if (C.ClassJobType == 2)
-                        {
-                            leveLevels = LeveNPCDict[npcId].MinLeveLevels;
-                        }
-                        CenterTextV2(leveLevels);
-
-                        ImGui.TableSetColumnIndex(2);
-                        ImGui.Text(npcLocation); // Display NPC location in the second column
-                    }
-    
-                    ImGui.EndTable(); // End the table
                 }
             }
-            
+
             ImGui.EndPopup(); // End the popup
         }
         
@@ -608,78 +606,35 @@ internal class GatherModeUi : Window
         ImGui.TableNextColumn();
         float classComboWidth = Math.Max(120, textLineHeight * 7);
         ImGui.SetNextItemWidth(classComboWidth);
-        
-        if (!classSelectList.Contains(C.ClassSelected))
-        {
-        #nullable disable
-            C.ClassSelected = classSelectList.FirstOrDefault();
-        }
-        
-        // Apply control styling for combo box with proper ID scope
+
+        // 顯示一律由 ClassJobType 反推：存起來的 ClassSelected（預設 "Fisher"）不是遊戲表名稱，會被誤顯示成清單第一項。
         ImGui.PushID("ClassComboScope");
-        try 
+        try
         {
+            using var comboStyles = new ThemeHelper.StyleScope();
             if (usingIceTheme)
             {
-                // Use StyleScope for safer style management
-                using (var comboStyles = new ThemeHelper.StyleScope())
-                {
-                    comboStyles.PushColor(ImGuiCol.FrameBg, ThemeHelper.FrameBg)
-                               .PushColor(ImGuiCol.FrameBgHovered, ThemeHelper.FrameBgHovered)
-                               .PushColor(ImGuiCol.FrameBgActive, ThemeHelper.FrameBgActive)
-                               .PushColor(ImGuiCol.CheckMark, ThemeHelper.IceBlue);
-                    
-                    if (ImGui.BeginCombo("###Class Selection", C.ClassSelected))
-                    {
-                        for (int i = 0; i < classSelectList.Count; i++)
-                        {
-                            int iconSlot = i + 2;
-                            bool isSelected = (classSelectList[i] == C.ClassSelected);
-
-                            ImGui.PushID(iconSlot);
-
-                            if (ImGui.Selectable("###hidden", isSelected, ImGuiSelectableFlags.SpanAllColumns))
-                            {
-                                SelectedLeves.Clear();
-                                C.ClassSelected = classSelectList[i];
-                                C.ClassJobType = (uint)iconSlot;
-                                C.Save();
-                            }
-
-                            ImGui.SameLine();
-
-                            // Scale icon size based on font size
-                            float iconSize = Math.Max(20, textLineHeight * 1.2f);
-                            ImGui.Image(LeveTypeDict[(uint)iconSlot].AssignmentIcon.GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize));
-
-                            ImGui.SameLine();
-                            ImGui.TextUnformatted(classSelectList[i]);
-
-                            if (isSelected)
-                                ImGui.SetItemDefaultFocus();
-
-                            ImGui.PopID();
-                        }
-                        ImGui.EndCombo();
-                    }
-                } // StyleScope automatically disposes and cleans up styles
+                comboStyles.PushColor(ImGuiCol.FrameBg, ThemeHelper.FrameBg)
+                           .PushColor(ImGuiCol.FrameBgHovered, ThemeHelper.FrameBgHovered)
+                           .PushColor(ImGuiCol.FrameBgActive, ThemeHelper.FrameBgActive)
+                           .PushColor(ImGuiCol.CheckMark, ThemeHelper.IceBlue);
             }
-            else
-            {
-                if (ImGui.BeginCombo("###Class Selection", C.ClassSelected))
-                {
-                    for (int i = 0; i < classSelectList.Count; i++)
-                    {
-                        int iconSlot = i + 2;
-                        bool isSelected = (classSelectList[i] == C.ClassSelected);
 
-                        ImGui.PushID(iconSlot);
+            // 執行中改職業＝排程下一輪換一組理符，與開始鈕一樣在執行中停用。
+            using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
+            {
+                if (ImGui.BeginCombo("###Class Selection", ClassTypeLabel(C.ClassJobType)))
+                {
+                    foreach (var classType in SupportedGatherClassTypes)
+                    {
+                        bool isSelected = classType == C.ClassJobType;
+
+                        ImGui.PushID((int)classType);
 
                         if (ImGui.Selectable("###hidden", isSelected, ImGuiSelectableFlags.SpanAllColumns))
                         {
-                            SelectedLeves.Clear();
-                            C.ClassSelected = classSelectList[i];
-                            C.ClassJobType = (uint)iconSlot;
+                            C.ClassSelected = ClassTypeLabel(classType);
+                            C.ClassJobType = classType;
                             C.Save();
                         }
 
@@ -687,10 +642,11 @@ internal class GatherModeUi : Window
 
                         // Scale icon size based on font size
                         float iconSize = Math.Max(20, textLineHeight * 1.2f);
-                        ImGui.Image(LeveTypeDict[(uint)iconSlot].AssignmentIcon.GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize));
+                        if (LeveTypeDict.TryGetValue(classType, out var classIcon))
+                            ImGui.Image(classIcon.AssignmentIcon.GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize));
 
                         ImGui.SameLine();
-                        ImGui.TextUnformatted(classSelectList[i]);
+                        ImGui.TextUnformatted(ClassTypeLabel(classType));
 
                         if (isSelected)
                             ImGui.SetItemDefaultFocus();
@@ -709,7 +665,13 @@ internal class GatherModeUi : Window
         ImGui.SameLine();
         // Scale icon size based on font size
         float classIconSize = Math.Max(20, textLineHeight * 1.2f);
-        ImGui.Image(LeveTypeDict[C.ClassJobType].AssignmentIcon.GetWrapOrEmpty().Handle, new Vector2(classIconSize, classIconSize));
+        if (LeveTypeDict.TryGetValue(C.ClassJobType, out var selectedClassIcon))
+            ImGui.Image(selectedClassIcon.AssignmentIcon.GetWrapOrEmpty().Handle, new Vector2(classIconSize, classIconSize));
+        if (!IsSupportedGatherClass(C.ClassJobType))
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(ImGuiColors.DalamudRed, "Not supported yet, pick another class".Loc());
+        }
 
         // Row 3 - Run Until option
         ImGui.TableNextRow();

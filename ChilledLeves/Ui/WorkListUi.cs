@@ -1159,20 +1159,25 @@ namespace ChilledLeves.Ui
                 ImGui.PushStyleColor(ImGuiCol.TableHeaderBg, ThemeHelper.DeepIceBlue);
                 int headerStyleCount = ThemeHelper.PushHeaderStyle();
 
-            if (ImGui.BeginTable($"Workshop List", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.Reorderable))
-            {
-                ImGui.TableSetupColumn("Level".Loc() + "###CrafterLevels", ImGuiTableColumnFlags.WidthFixed, col0Width);
-                ImGui.TableSetupColumn("Leve Name".Loc() + "###CrafterLeveNames", ImGuiTableColumnFlags.WidthFixed, col1Width);
-                ImGui.TableSetupColumn("Run Amount".Loc() + "###CrafterRunAmounts", ImGuiTableColumnFlags.WidthFixed, col2Width);
-                ImGui.TableSetupColumn("Item Turnin".Loc() + "###CrafterTurninItems", ImGuiTableColumnFlags.WidthFixed, col3Width);
-                ImGui.TableSetupColumn("Need".Loc() + "###CrafterAmountNecessary", ImGuiTableColumnFlags.WidthFixed, col4Width);
+                // BeginTable 回 false 時也要彈：推彈不可只放在 true 分支裡。
+                var workshopTableOpen = ImGui.BeginTable($"Workshop List", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.Reorderable);
+                if (workshopTableOpen)
+                {
+                    ImGui.TableSetupColumn("Level".Loc() + "###CrafterLevels", ImGuiTableColumnFlags.WidthFixed, col0Width);
+                    ImGui.TableSetupColumn("Leve Name".Loc() + "###CrafterLeveNames", ImGuiTableColumnFlags.WidthFixed, col1Width);
+                    ImGui.TableSetupColumn("Run Amount".Loc() + "###CrafterRunAmounts", ImGuiTableColumnFlags.WidthFixed, col2Width);
+                    ImGui.TableSetupColumn("Item Turnin".Loc() + "###CrafterTurninItems", ImGuiTableColumnFlags.WidthFixed, col3Width);
+                    ImGui.TableSetupColumn("Need".Loc() + "###CrafterAmountNecessary", ImGuiTableColumnFlags.WidthFixed, col4Width);
                     ImGui.TableSetupColumn("Have".Loc() + "###CrafterCompleteCheck", ImGuiTableColumnFlags.WidthFixed, col5Width);
                     ImGui.TableSetupColumn("Remove".Loc() + "###CrafterLevesRemoveWorkList", ImGuiTableColumnFlags.WidthFixed, col6Width);
 
-                ImGui.TableHeadersRow();
+                    ImGui.TableHeadersRow();
+                }
 
-                    ImGui.PopStyleColor(headerStyleCount + 1);
-                    
+                ImGui.PopStyleColor(headerStyleCount + 1);
+
+                if (workshopTableOpen)
+                {
                     DrawWorklistRows(textLineHeight, fontScale, usingIceTheme);
                     
                     ImGui.EndTable();
@@ -1849,7 +1854,9 @@ namespace ChilledLeves.Ui
                     ImGui.PushStyleColor(ImGuiCol.TableHeaderBg, ThemeHelper.DeepIceBlue);
                     int headerStyleCount = ThemeHelper.PushHeaderStyle();
                     
-                    if (ImGui.BeginTable("###SavedWorklistsTable", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY))
+                    // 帶 ScrollY 的表整塊不在可見範圍時 BeginTable 回 false：推彈不可只放在 true 分支裡。
+                    var savedTableOpen = ImGui.BeginTable("###SavedWorklistsTable", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY);
+                    if (savedTableOpen)
                     {
                         float nameColWidth = Math.Max(140, textLineHeight * 10);
                         float dateColWidth = Math.Max(120, textLineHeight * 7);
@@ -1860,9 +1867,12 @@ namespace ChilledLeves.Ui
                         ImGui.TableSetupColumn("Actions".Loc() + "###WorklistActions", ImGuiTableColumnFlags.WidthFixed, actionColWidth);
                         
                         ImGui.TableHeadersRow();
-                        
-                        ImGui.PopStyleColor(headerStyleCount + 1);
-                        
+                    }
+
+                    ImGui.PopStyleColor(headerStyleCount + 1);
+
+                    if (savedTableOpen)
+                    {
                         DrawFilteredWorklistTableRows(currentInstance, textLineHeight, usingIceTheme);
                         
                         ImGui.EndTable();

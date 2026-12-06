@@ -990,6 +990,24 @@ public static unsafe class Utils
         }
     }
 
+    private static (uint Npc, uint ClassType, int DictCount)? selectedLevesKey;
+
+    /// <summary>依 <c>C.SelectedNpcId</c>／<c>C.ClassJobType</c> 重算 <see cref="Data.SelectedLeves"/>（順序同 LeveDictionary）；條件沒變就不重算。</summary>
+    /// <remarks>排程與採集視窗共用：排程每次決策前自己算，不靠視窗每幀重建（視窗沒開或彈窗開著時舊做法會讓它是空的）。只在框架執行緒呼叫。</remarks>
+    public static void RefreshSelectedLeves()
+    {
+        var key = (C.SelectedNpcId, C.ClassJobType, LeveDictionary.Count);
+        if (selectedLevesKey == key)
+            return;
+        selectedLevesKey = key;
+        SelectedLeves.Clear();
+        foreach (var kdp in LeveDictionary)
+        {
+            if (kdp.Value.LeveVendorID == C.SelectedNpcId && kdp.Value.JobAssignmentType == C.ClassJobType)
+                SelectedLeves.Add(kdp.Key);
+        }
+    }
+
     public static uint HasAcceptedLeve()
     {
         uint returnLeveId = 0;

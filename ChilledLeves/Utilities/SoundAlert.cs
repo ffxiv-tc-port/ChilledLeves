@@ -60,7 +60,6 @@ internal static class SoundAlert
         };
     }
 
-    public static Sounds SoundEffect = C.Sounds;
     public static ulong CID => Svc.PlayerState.ContentId;
     public static readonly ulong DefaultCID = 0000000000000000;
     public static ulong CurrentId = 0000000000000000;
@@ -107,7 +106,8 @@ internal static class SoundAlert
                 }
                 if (C.PlaySound)
                 {
-                    UIGlobals.PlaySoundEffect((uint)SoundEffect);
+                    // 每次讀設定：設定頁改了音效不用重載就生效。
+                    UIGlobals.PlaySoundEffect((uint)C.Sounds);
                 }
             }
         }

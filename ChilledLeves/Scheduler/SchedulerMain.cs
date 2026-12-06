@@ -373,6 +373,7 @@ namespace ChilledLeves.Scheduler
                         }
                         else if (GatheringMode)
                         {
+                            RefreshSelectedLeves();
                             Job ecomJob = EcomJobFinder(C.ClassJobType);
                             TaskClassChange.Enqueue(ecomJob);
 
