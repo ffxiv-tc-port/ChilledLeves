@@ -126,6 +126,12 @@ public sealed class ChilledLeves : IDalamudPlugin
         Safe(() => Svc.PluginInterface.UiBuilder.Draw -= windowSystem.Draw);
         // 卸載時只停自己送的移動（UNLOAD-OWNMOVE）：沒送過＝零 IPC。要在退 Tick 之後、ECommonsMain.Dispose 之前。
         Safe(StopOwnMoveOnUnload);
+        // 執行中被移出清單的項目要在 ECommonsMain.Dispose 存檔之前併回，否則存檔就少了那幾項。不清佇列、不碰 vnavmesh。
+        Safe(() =>
+        {
+            if (config != null)
+                SchedulerMain.ReturnCycledToWorkList();
+        });
         // 拆掉 AddonPressGuard 掛在 AddonLifecycle 上的解除封鎖監聽器，
         // 不留任何指向本組件的委派（否則熱重載後仍會被叫到）。
         Safe(Scheduler.Handlers.AddonPressGuard.ForceTeardown);

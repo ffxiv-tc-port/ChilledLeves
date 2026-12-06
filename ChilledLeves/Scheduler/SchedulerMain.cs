@@ -27,6 +27,8 @@ namespace ChilledLeves.Scheduler
         internal static bool StopByUser()
         {
             EndRunFlags();
+            // 先撤掉自己（帶擁有者）的請求：vnavmesh 卡住重試時用原擁有者重送的算路，下面的全域判斷看不到。
+            P.navmesh.StopOwn();
             // 先取消自己送出、還在算的尋路，再停路徑；全域取消會連別的插件的尋路一起取消，所以只在這時才呼叫。
             if (TaskMoveTo.IssuedPathfind && P.navmesh.PathfindInProgress())
                 P.navmesh.PathfindCancelAll();
