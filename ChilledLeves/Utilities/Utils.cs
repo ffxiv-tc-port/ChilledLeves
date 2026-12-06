@@ -216,8 +216,20 @@ public static unsafe class Utils
     // 正解:閉包只捕獲 GameObjectId,每個任務執行時才重查物件表。
     internal static bool TryGetObjectIdByDataId(ulong dataId, out ulong? objectId)
     {
-        var obj = Svc.Objects.OrderBy(GetDistanceToPlayer).FirstOrDefault(x => x.BaseId == dataId);
-        objectId = obj?.GameObjectId;
+        // 線性找最近的那一個（同距離取先出現的，與原本穩定排序後取第一個相同），不再對整個物件表排序。
+        objectId = null;
+        var best = float.MaxValue;
+        foreach (var obj in Svc.Objects)
+        {
+            if (obj.BaseId != dataId)
+                continue;
+            var d = GetDistanceToPlayer(obj);
+            if (objectId == null || d < best)
+            {
+                best = d;
+                objectId = obj.GameObjectId;
+            }
+        }
         return objectId != null;
     }
 
@@ -895,8 +907,19 @@ public static unsafe class Utils
     public static unsafe bool IsMSQComplete(uint questID)
         => QuestManager.IsQuestComplete((ushort)questID);
 
-    public static bool IsAccepted(uint leveID)
-        => GetActiveLeveIds().Any(id => id == (ushort)leveID);
+    // 排程與任務每幀呼叫好幾次：直接掃 LeveQuests，不經 GetActiveLeveIds 每次新建 HashSet。0 不算已接（與集合版相同）。
+    public static unsafe bool IsAccepted(uint leveID)
+    {
+        var id = (ushort)leveID;
+        if (id == 0)
+            return false;
+        foreach (ref var entry in QuestManager.Instance()->LeveQuests)
+        {
+            if (entry.LeveId == id)
+                return true;
+        }
+        return false;
+    }
 
     public static unsafe IEnumerable<ushort> GetActiveLeveIds()
     {
@@ -911,7 +934,24 @@ public static unsafe class Utils
         return leveIds;
     }
 
-    public static int GetNumAcceptedLeveQuests() => GetActiveLeveIds().Count();
+    /// <summary>已接理符的張數（不同 ID 各算一次，與 <see cref="GetActiveLeveIds"/> 的筆數相同），不配置。</summary>
+    public static unsafe int GetNumAcceptedLeveQuests()
+    {
+        var quests = QuestManager.Instance()->LeveQuests;
+        var count = 0;
+        for (var i = 0; i < quests.Length; i++)
+        {
+            var id = quests[i].LeveId;
+            if (id == 0)
+                continue;
+            var seen = false;
+            for (var j = 0; j < i && !seen; j++)
+                seen = quests[j].LeveId == id;
+            if (!seen)
+                count++;
+        }
+        return count;
+    }
 
     public static int CallbackSelect(int level)
     {

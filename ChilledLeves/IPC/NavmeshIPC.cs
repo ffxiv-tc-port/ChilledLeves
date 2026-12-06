@@ -33,14 +33,26 @@ public class NavmeshIPC
             logInfo: message => Svc.Log.Information(message),
             nowMs: () => Environment.TickCount64);
     }
-    public static bool Installed => HasPlugin(Name);
+    // 即時讀 IsLoaded，不走 ECommons 的 HasPlugin（ignoreCache＝每次用反射掃全部已安裝插件）。
+    public static bool Installed => Svc.PluginInterface.InstalledPlugins.Any(p => p.InternalName == Name && p.IsLoaded);
+
+    // 視窗每幀查好幾次：「有沒有載入」每秒更新一次就夠，IsReady 照舊每次問。
+    private long installedCheckedAt = long.MinValue / 2;
+    private bool installedCached;
+
     public bool Ready
     {
         get
         {
             try
             {
-                return Installed && IsReady();
+                var now = Environment.TickCount64;
+                if (now - installedCheckedAt >= 1000)
+                {
+                    installedCached = Installed;
+                    installedCheckedAt = now;
+                }
+                return installedCached && IsReady();
             }
             catch
             {

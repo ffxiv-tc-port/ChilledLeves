@@ -1206,20 +1206,28 @@ namespace ChilledLeves.Ui
             }
         }
 
+        // 每幀重用的「工作清單理符 → 第一筆項目」索引：取代對字典每一筆做 workList.Any（每筆一個閉包＋委派）。
+        // 列序照舊跟字典走（表的列順序）。只在 Draw 裡用。
+        private static readonly Dictionary<uint, LeveEntry> worklistIndex = new();
+
         private static void DrawWorklistRows(float textLineHeight, float fontScale, bool usingIceTheme)
         {
+            worklistIndex.Clear();
+            foreach (var entry in C.workList)
+                worklistIndex.TryAdd(entry.LeveID, entry);
+
             foreach (var kdp in LeveDictionary)
             {
                 var leveID = kdp.Key;
+                if (!worklistIndex.TryGetValue(leveID, out var WorklistInput))
+                {
+                    continue;
+                }
+
                 var leveLevel = kdp.Value.Level;
                 var leveName = kdp.Value.LeveName;
                 var jobAssignment = kdp.Value.JobAssignmentType;
                 var jobIcon = LeveTypeDict[jobAssignment].AssignmentIcon;
-
-                if (!C.workList.Any(x => x.LeveID == leveID))
-                {
-                    continue;
-                }
 
                 ImGui.TableNextRow();
 
@@ -1239,7 +1247,6 @@ namespace ChilledLeves.Ui
 
                 // Column 2 | Amount to Run
                 ImGui.TableNextColumn();
-                var WorklistInput = C.workList.Where(x => x.LeveID == leveID).FirstOrDefault();
                 var input = WorklistInput.InputValue;
 
                 float availableWidth = ImGui.GetContentRegionAvail().X;
@@ -1333,7 +1340,7 @@ namespace ChilledLeves.Ui
 
                     if (ImGuiEx.IconButton(FontAwesomeIcon.Trash, "Remove From LeveList"))
                     {
-                        C.workList.Remove(C.workList.Where(x => x.LeveID == leveID).FirstOrDefault());
+                        C.workList.Remove(WorklistInput);
                         C.Save();
                     }
 
@@ -1344,7 +1351,7 @@ namespace ChilledLeves.Ui
                 {
                     if (ImGuiEx.IconButton(FontAwesomeIcon.Trash, "Remove From LeveList"))
                     {
-                        C.workList.Remove(C.workList.Where(x => x.LeveID == leveID).FirstOrDefault());
+                        C.workList.Remove(WorklistInput);
                         C.Save();
                     }
                 }

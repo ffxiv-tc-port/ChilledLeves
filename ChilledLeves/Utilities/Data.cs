@@ -59,7 +59,8 @@ public static unsafe class Data
     public static HashSet<uint> CraftFisherJobs = new() { 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     public static HashSet<int> CrafterJobList = new() { 8, 9, 10, 11, 12, 13, 14, 15 };
     public static HashSet<int> GatheringJobList = new() { 16, 17, 18 };
-    public static List<uint> VisibleLeves = new List<uint>();
+    // 只拿來數「顯示中幾筆」，篩選時每筆查兩次：用 HashSet 免得每幀 O(n²)。
+    public static HashSet<uint> VisibleLeves = new HashSet<uint>();
     public static HashSet<uint> IshgardTurnin = new() { 153, 151, 154, 156, 155, 152, 157 };
     public static HashSet<uint> KuganeTurnin = new() { 159, 161, 162, 171, 172, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194 };
     public static HashSet<uint> CrystariumTurnin = new() { 195, 196, 199, 200, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228 };

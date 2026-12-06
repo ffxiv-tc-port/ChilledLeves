@@ -19,6 +19,8 @@ namespace ChilledLeves.Scheduler.Handlers
         private const long HandOverRetryMs = 3000;
         private static bool handedOver;
         private static long handedOverAt;
+        // 上一幀看得到 Request：視窗不在時只在「剛消失」那一幀 Reset，不必每幀清佇列。
+        private static bool requestSeen;
 
         /// <summary>清掉逐格點選佇列與「已填格」紀錄；所有停止入口都走這一支。只在框架執行緒呼叫。</summary>
         /// <remarks>只清佇列不清紀錄的話，交納視窗開著時停止再開始，殘留的已填格會讓剩下的格子永遠不點。</remarks>
@@ -116,6 +118,7 @@ namespace ChilledLeves.Scheduler.Handlers
 
                     if (TryGetAddonByName<AddonRequest>("Request", out var addon3))
                     {
+                        requestSeen = true;
                         if (!TaskManager.IsBusy) SlotsQueued.Clear();
                         for (var i = 1; i <= addon3->EntryCount; i++)
                         {
@@ -132,8 +135,9 @@ namespace ChilledLeves.Scheduler.Handlers
                             TaskManager.Enqueue(() => TryClickItem(val));
                         }
                     }
-                    else
+                    else if (requestSeen)
                     {
+                        requestSeen = false;
                         Reset();
                     }
                 }

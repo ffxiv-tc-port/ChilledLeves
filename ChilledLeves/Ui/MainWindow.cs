@@ -507,12 +507,7 @@ namespace ChilledLeves.Ui
             if (ImGui.BeginChild("###LeveList", new Vector2(0, childHeight), true))
             {
                 // Draw each leve entry if it passes the filter
-                var sortedLeves = LeveDictionary
-                                    .OrderBy(x => x.Value.JobAssignmentType)
-                                    .ThenBy(x => x.Key)
-                                    .ToList();
-
-                foreach (var kdp in sortedLeves)
+                foreach (var kdp in SortedLeves())
                 {
                     if (FilterLeve(kdp.Key))
                     {
@@ -530,7 +525,7 @@ namespace ChilledLeves.Ui
                         // Double-click to add leve to the WorkList
                         if (ImGui.IsItemHovered() && (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) || (ImGui.IsItemClicked(ImGuiMouseButton.Left) && C.RapidImport)))
                         {
-                            if (!C.workList.Any(e => e.LeveID == id))
+                            if (!WorkListHas(kdp.Key))
                             {
                                 C.workList.Add(new LeveEntry { LeveID = kdp.Key, InputValue = 1 });
                             }
@@ -1070,6 +1065,33 @@ namespace ChilledLeves.Ui
                 ImGui.Text("Showing: ??".Loc(state));
                 ImGui.EndTooltip();
             }
+        }
+
+        // 排序鍵（類型、ID）在字典建好後不變：只在字典筆數變了才重排，不再每幀 OrderBy＋ToList。
+        private static List<KeyValuePair<uint, LeveDataDict>>? sortedLeves;
+        private static int sortedLevesCount = -1;
+
+        private static List<KeyValuePair<uint, LeveDataDict>> SortedLeves()
+        {
+            if (sortedLeves == null || sortedLevesCount != LeveDictionary.Count)
+            {
+                sortedLeves = LeveDictionary
+                                .OrderBy(x => x.Value.JobAssignmentType)
+                                .ThenBy(x => x.Key)
+                                .ToList();
+                sortedLevesCount = LeveDictionary.Count;
+            }
+            return sortedLeves;
+        }
+
+        private static bool WorkListHas(uint leveId)
+        {
+            foreach (var e in C.workList)
+            {
+                if (e.LeveID == leveId)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

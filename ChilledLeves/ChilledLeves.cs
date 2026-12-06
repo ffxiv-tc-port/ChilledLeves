@@ -75,7 +75,7 @@ public sealed class ChilledLeves : IDalamudPlugin
         alertSettings = new();
 
         // 佇列要在下面的 Tick 之前訂閱 Framework.Update：任務在同一幀先跑，StuckStop 的要求才趕得上同一幀的 ProcessPending。
-        taskManager = new(new(abortOnTimeout: true, timeLimitMS: 20000, showDebug: true)
+        taskManager = new(new(abortOnTimeout: true, timeLimitMS: 20000, showDebug: LogGate.DebugEnabled)
         {
             OnTaskTimeout = StuckStop.OnTimeout,
             OnTaskCompletion = StuckStop.OnCompletion,
@@ -108,6 +108,8 @@ public sealed class ChilledLeves : IDalamudPlugin
         stopAllIpc?.ProcessPending();
         Scheduler.Handlers.StepTimeoutStop.ProcessPending();
         StuckStop.ProcessPending();
+        // 每個任務開始／完成各一行 Debug：等級沒開到 Debug 時連字串都不組（使用者會在遊戲裡切等級，每幀跟著讀）。
+        taskManager.DefaultConfiguration.ShowDebug = LogGate.DebugEnabled;
         if (SchedulerMain.AreWeTicking && Svc.Objects.LocalPlayer != null)
         {
             SchedulerMain.Tick();
