@@ -13,6 +13,7 @@ namespace ChilledLeves.IPC;
 public class NavmeshIPC
 {
     public const string Name = "vnavmesh";
+    public const string Owner = "ChilledLeves";
     // 這裡絕對不能指國際服的外掛庫：那裡的 vnavmesh 內部名與台服版完全相同，
     // 加進去會把 API15 的版本裝進台服環境並撞同一個已安裝鍵。一律指本艦隊的 feed。
     public const string Repo = "https://raw.githubusercontent.com/ffxiv-tc-port/DalamudPluginsTC/main/repo.json";
@@ -20,7 +21,7 @@ public class NavmeshIPC
     {
         EzIPC.Init(this, Name, SafeWrapper.AnyException);
         routing = new VnavOwnedRouting(
-            owner: "ChilledLeves",
+            owner: Owner,
             pathfindAndMoveToOwned: (dest, fly, owner) => OwnedCall("SimpleMove.PathfindAndMoveToOwned", () => (PathfindAndMoveToOwned ?? throw new IpcNotReadyError("vnavmesh.SimpleMove.PathfindAndMoveToOwned"))(dest, fly, owner)),
             pathfindAndMoveToLegacy: (dest, fly) => PathfindAndMoveTo(dest, fly),
             stopIfOwner: owner => OwnedCall("Path.StopIfOwner", () => (StopIfOwner ?? throw new IpcNotReadyError("vnavmesh.Path.StopIfOwner"))(owner)),
@@ -108,6 +109,29 @@ public class NavmeshIPC
 
     /// <summary>只停 ChilledLeves 自己送出的移動；別人的路線或尋路不碰。流程自己停手時用。</summary>
     internal VnavOwnedRouting.StopResult StopOwn() => routing.StopOwn();
+
+    private Dalamud.Plugin.Ipc.ICallGateSubscriber<string, int> noProgressMsOwned;
+
+    /// <summary>
+    /// ChilledLeves 自己的路徑距上次前進超過 1 碼的毫秒數；vnav 認定可以不動、不是我們的路徑、讀不到都回 0。只在框架執行緒呼叫。
+    /// 刻意不經 EzIPC：舊版 vnav 沒這支時在這裡接住當 0（＝改動前的行為），不讓例外往外冒。
+    /// </summary>
+    internal int NoProgressMsOwn()
+    {
+        try
+        {
+            noProgressMsOwned ??= Svc.PluginInterface.GetIpcSubscriber<string, int>("vnavmesh.Path.NoProgressMsOwned");
+            return noProgressMsOwned.InvokeFunc(Owner);
+        }
+        catch (IpcError)
+        {
+            return 0;
+        }
+        catch (System.Reflection.TargetInvocationException)
+        {
+            return 0;
+        }
+    }
 
     [EzIPC("Path.%m")] public readonly Action Stop;
     // 🔑 GetAlignCamera 是 AlignCameraManager 拍快照用的——沒有 getter 就只能單向寫、永不還原。
