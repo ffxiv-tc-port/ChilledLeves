@@ -13,6 +13,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using static Lumina.Data.Parsing.Uld.UldRoot;
+using TcUiKit;
 
 namespace ChilledLeves.Ui
 {
@@ -224,12 +225,10 @@ namespace ChilledLeves.Ui
                     C.Save();
                 }
                 ImGui.SameLine();
-                ImGui.TextDisabled("(?)");
-                if (ImGui.IsItemHovered())
+                if (TcUi.InfoMarker(sameLine: false))
                 {
-                    ImGui.BeginTooltip();
+                    using var tip = TcUi.BeginTooltip();
                     ImGui.Text("Toggle between custom ice theme and Dalamud's default theme".Loc());
-                    ImGui.EndTooltip();
                 }
                 bool RapidImport = C.RapidImport;
                 if (ImGui.Checkbox("Rapid Import Leves".Loc(), ref RapidImport))
@@ -238,13 +237,11 @@ namespace ChilledLeves.Ui
                     C.Save();
                 }
                 ImGui.SameLine();
-                ImGui.TextDisabled("(?)");
-                if (ImGui.IsItemHovered())
+                if (TcUi.InfoMarker(sameLine: false))
                 {
-                    ImGui.BeginTooltip();
+                    using var tip = TcUi.BeginTooltip();
                     ImGui.Text("When you left click a leve, will immediately add it to your worklist".Loc());
                     ImGui.Text("While this is disabled, you can also double click to add a leve as well!".Loc());
-                    ImGui.EndTooltip();
                 }
                 if (ImGui.Button("Alert Settings".Loc(), new Vector2(ImGui.GetContentRegionAvail().X, textLineHeight * 1.5f)))
                 {

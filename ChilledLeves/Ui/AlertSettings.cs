@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using TcUiKit;
 
 namespace ChilledLeves.Ui
 {
@@ -53,12 +54,10 @@ namespace ChilledLeves.Ui
             }
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled("(?)");
-            if (ImGui.IsItemHovered())
+            if (TcUi.InfoMarker(sameLine: false))
             {
-                ImGui.BeginTooltip();
+                using var tip = TcUi.BeginTooltip();
                 ImGui.Text("Will have it alert for all characters except the ones in the blacklist".Loc());
-                ImGui.EndTooltip();
             }
 
             if (ImGui.RadioButton("Whitelist".Loc(), whitelist))
@@ -72,12 +71,10 @@ namespace ChilledLeves.Ui
             }
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled("(?)");
-            if (ImGui.IsItemHovered())
+            if (TcUi.InfoMarker(sameLine: false))
             {
-                ImGui.BeginTooltip();
+                using var tip = TcUi.BeginTooltip();
                 ImGui.Text("Will ONLY alert for the characters in the whitelist".Loc());
-                ImGui.EndTooltip();
             }
 
             NotificationAlerts();
@@ -205,13 +202,11 @@ namespace ChilledLeves.Ui
 
             ImGui.Text("Leve Notification Amount".Loc());
             ImGui.SameLine();
-            ImGui.TextDisabled("(?)");
-            if (ImGui.IsItemHovered())
+            if (TcUi.InfoMarker(sameLine: false))
             {
-                ImGui.BeginTooltip();
+                using var tip = TcUi.BeginTooltip();
                 ImGui.Text("Amount that you want the notification to go off on.".Loc());
                 ImGui.Text("Will alert you when your current leves is at or above this amount.".Loc());
-                ImGui.EndTooltip();
             }
             if (ImGui.SliderInt("###LeveAmount", ref LeveNotificationAmount, 1, 100))
             {
