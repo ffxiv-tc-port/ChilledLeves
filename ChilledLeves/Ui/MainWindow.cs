@@ -3,6 +3,7 @@ using ChilledLeves.Utilities;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Textures;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using Lumina.Excel.Sheets;
@@ -38,14 +39,6 @@ namespace ChilledLeves.Ui
 
             Flags = ImGuiWindowFlags.None;
 
-            // Set up size constraints to ensure window cannot be too small or too large.
-            // Increased minimum size to better accommodate larger font sizes
-            SizeConstraints = new()
-            {
-                MinimumSize = new Vector2(1050, 650),
-                MaximumSize = new Vector2(2000, 2000)
-            };
-
             // Register this window with Dalamud's window system.
             P.windowSystem.AddWindow(this);
 
@@ -59,6 +52,19 @@ namespace ChilledLeves.Ui
         {
             P.windowSystem.RemoveWindow(this);
             PopulateDictionary();
+        }
+
+        public override void PreDraw()
+        {
+            base.PreDraw();
+            // Set up size constraints to ensure window cannot be too small or too large.
+            // Increased minimum size to better accommodate larger font sizes
+            // Window 套用 SizeConstraints 時會再乘 GlobalScale，這裡先除掉，只留字級比。
+            SizeConstraints = new()
+            {
+                MinimumSize = new Vector2(1050, 650).Scale() / ImGuiHelpers.GlobalScale,
+                MaximumSize = new Vector2(2000, 2000).Scale() / ImGuiHelpers.GlobalScale
+            };
         }
 
         /// <summary>
@@ -458,7 +464,7 @@ namespace ChilledLeves.Ui
                     ImGui.TableNextColumn();
                     var level = C.LevelFilter > 0 ? C.LevelFilter.ToString() : "";
 
-                    ImGui.SetNextItemWidth(60);
+                    ImGui.SetNextItemWidth(60f.Scale());
                     if (ImGui.InputText("###Level", ref level, 3))
                     {
                         C.LevelFilter = (int)(uint.TryParse(level, out var num) && num > 0 ? num : 0);
@@ -475,7 +481,7 @@ namespace ChilledLeves.Ui
 
                     ImGui.TableNextColumn();
 
-                    FilterSize2 = 100;
+                    FilterSize2 = 100f.Scale();
                     ImGui.SetNextItemWidth(FilterSize2);
                     if (ImGui.InputText("###Name", ref C.NameFilter, 200))
                     {
@@ -513,7 +519,7 @@ namespace ChilledLeves.Ui
 
                         // Show a small numeric "badge" for the leve's level
                         ImGui.Text($"{LeveDictionary[kdp.Key].Level}");
-                        ImGui.SameLine(30);
+                        ImGui.SameLine(30f.Scale());
 
                         // Main clickable row for the leve
                         if (ImGui.Selectable($"###Leve{id}", selectedLeve == id, ImGuiSelectableFlags.SpanAllColumns))

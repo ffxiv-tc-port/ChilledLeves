@@ -2,6 +2,7 @@
 using ChilledLeves.Utilities;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Style;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using System;
 using System.Collections.Generic;
@@ -17,16 +18,22 @@ internal class GatherModeUi : Window
         base($"{"Priority Leve Grind Window".Loc()} {P.GetType().Assembly.GetName().Version} ###GatherModeWorkshopWindow")
     {
         Flags = ImGuiWindowFlags.None;
-        SizeConstraints = new()
-        {
-            MinimumSize = new Vector2(400, 400),
-            MaximumSize = new Vector2(2000, 2000),
-        };
         P.windowSystem.AddWindow(this);
         AllowPinning = false;
     }
 
     public void Dispose() { }
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        // Window 套用 SizeConstraints 時會再乘 GlobalScale，這裡先除掉，只留字級比。
+        SizeConstraints = new()
+        {
+            MinimumSize = new Vector2(400, 400).Scale() / ImGuiHelpers.GlobalScale,
+            MaximumSize = new Vector2(2000, 2000).Scale() / ImGuiHelpers.GlobalScale,
+        };
+    }
 
     public override void Draw()
     {
@@ -103,7 +110,7 @@ internal class GatherModeUi : Window
                    .PushVar(ImGuiStyleVar.FrameRounding, 4.0f);
             
             float navButtonHeight = textLineHeight * 1.5f;
-            float btnPadding = 8 * fontScale;
+            float btnPadding = 8f.Scale();
             float mainBtnWidth = ImGui.CalcTextSize("Main Window".Loc()).X + btnPadding * 2;
             float worklistBtnWidth = ImGui.CalcTextSize("Worklist Window".Loc()).X + btnPadding * 2;
             
@@ -137,7 +144,7 @@ internal class GatherModeUi : Window
         else
         {
             float navButtonHeight = textLineHeight * 1.5f;
-            float btnPadding = 8 * fontScale;
+            float btnPadding = 8f.Scale();
             float mainBtnWidth = ImGui.CalcTextSize("Main Window".Loc()).X + btnPadding * 2;
             float worklistBtnWidth = ImGui.CalcTextSize("Worklist Window".Loc()).X + btnPadding * 2;
             
@@ -750,7 +757,7 @@ internal class GatherModeUi : Window
         if (C.RunUntilSelected == RunUntilList[0])
         {
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(100);
+            ImGui.SetNextItemWidth(100f.Scale());
             if (ImGui.SliderInt("###Lv Slider", ref C.LevelSliderInput, 1, 100))
             {
                 if (C.LevelSliderInput > 100)

@@ -1,4 +1,5 @@
 ﻿using ChilledLeves.Scheduler;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 using System;
@@ -69,11 +70,6 @@ namespace ChilledLeves.Ui
             base($"{"Worklist".Loc()} [ChilledLeves] {P.GetType().Assembly.GetName().Version} ###WorkListChilledLeves")
         {
             Flags = ImGuiWindowFlags.None;
-            SizeConstraints = new()
-            {
-                MinimumSize = new Vector2(400, 400),
-                MaximumSize = new Vector2(2000, 2000),
-            };
             P.windowSystem.AddWindow(this);
             AllowPinning = false;
             
@@ -86,6 +82,17 @@ namespace ChilledLeves.Ui
         }
 
         public void Dispose() { }
+
+        public override void PreDraw()
+        {
+            base.PreDraw();
+            // Window 套用 SizeConstraints 時會再乘 GlobalScale，這裡先除掉，只留字級比。
+            SizeConstraints = new()
+            {
+                MinimumSize = new Vector2(400, 400).Scale() / ImGuiHelpers.GlobalScale,
+                MaximumSize = new Vector2(2000, 2000).Scale() / ImGuiHelpers.GlobalScale,
+            };
+        }
 
         public override void Draw()
         {
@@ -560,7 +567,7 @@ namespace ChilledLeves.Ui
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
                 
                 float navButtonHeight = textLineHeight * 1.5f;
-                float btnPadding = 8 * fontScale;
+                float btnPadding = 8f.Scale();
                 float mainBtnWidth = ImGui.CalcTextSize("Main Window".Loc()).X + btnPadding * 2;
                 float gatherBtnWidth = ImGui.CalcTextSize("Priority Leve Grind Window".Loc()).X + btnPadding * 2;
                 
@@ -633,7 +640,7 @@ namespace ChilledLeves.Ui
                 float infoWidth = ImGui.CalcTextSize(allowancesInfo).X;
                 
                 // Increased padding to prevent text from being cut off
-                float extraPadding = 20 * fontScale;
+                float extraPadding = 20f.Scale();
                 ImGui.SameLine(windowWidth - infoWidth - btnPadding - extraPadding);
                 
                 // Add ice theme styling for the text
@@ -647,7 +654,7 @@ namespace ChilledLeves.Ui
             else
             {
                 float navButtonHeight = textLineHeight * 1.5f;
-                float btnPadding = 8 * fontScale;
+                float btnPadding = 8f.Scale();
                 float mainBtnWidth = ImGui.CalcTextSize("Main Window".Loc()).X + btnPadding * 2;
                 float gatherBtnWidth = ImGui.CalcTextSize("Priority Leve Grind Window".Loc()).X + btnPadding * 2;
 
@@ -718,7 +725,7 @@ namespace ChilledLeves.Ui
                 float infoWidth = ImGui.CalcTextSize(allowancesInfo).X;
                 
                 // Increased padding to prevent text from being cut off
-                float extraPadding = 20 * fontScale;
+                float extraPadding = 20f.Scale();
                 ImGui.SameLine(windowWidth - infoWidth - btnPadding - extraPadding);
                 ImGui.Text(allowancesInfo);
             }
@@ -789,7 +796,7 @@ namespace ChilledLeves.Ui
             ImGui.Text("Repeat Last Leve".Loc());
 
             // Create a row of buttons for different actions
-            float buttonSpacing = 10 * fontScale;
+            float buttonSpacing = 10f.Scale();
             float availWidth = ImGui.GetContentRegionAvail().X;
             float buttonHeight = textLineHeight * 1.5f;
 
@@ -1241,7 +1248,7 @@ namespace ChilledLeves.Ui
                 // Scale icon size based on text line height
                 float iconSize = Math.Max(25, textLineHeight * 1.5f);
                 ImGui.Image(jobIcon.GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize));
-                ImGui.SameLine(0, 5 * fontScale);
+                ImGui.SameLine(0, 5f.Scale());
                 ImGui.AlignTextToFramePadding();
                 CenterTextInHeight($"{leveName}");
 
@@ -1295,7 +1302,7 @@ namespace ChilledLeves.Ui
                         ImGui.Image(ItemImage.Handle, new Vector2(iconSize * 2, iconSize * 2));
                         ImGui.EndTooltip();
                     }
-                    ImGui.SameLine(0, 5 * fontScale);
+                    ImGui.SameLine(0, 5f.Scale());
                     ImGui.AlignTextToFramePadding();
                     CenterTextInHeight($"{itemName}");
                     if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
@@ -1429,7 +1436,7 @@ namespace ChilledLeves.Ui
                 ImGui.PushID(originalIndex);
 
                 float columnWidth = ImGui.GetColumnWidth();
-                float buttonSpacing = 8 * ImGui.GetIO().FontGlobalScale;
+                float buttonSpacing = 8f.Scale();
                 float buttonWidth = (columnWidth - buttonSpacing) / 2 - 4;
                 
                 float minButtonWidth = Math.Max(60, ImGui.CalcTextSize("Import".Loc()).X + 16);
@@ -1566,7 +1573,7 @@ namespace ChilledLeves.Ui
             if (!currentInstance._isNewList)
             {
                 ImGui.SameLine();
-                if (ImGui.Button("Clear".Loc(), new Vector2(50, 0)))
+                if (ImGui.Button("Clear".Loc(), new Vector2(50f.Scale(), 0)))
                 {
                     currentInstance._isNewList = true;
                     currentInstance._currentWorklistFile = string.Empty;

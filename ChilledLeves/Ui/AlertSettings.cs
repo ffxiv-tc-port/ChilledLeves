@@ -1,4 +1,5 @@
 ﻿using ChilledLeves.Utilities;
+using Dalamud.Interface.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using System;
 using System.Collections.Generic;
@@ -15,11 +16,6 @@ namespace ChilledLeves.Ui
         {
             Flags = ImGuiWindowFlags.None;
 
-            SizeConstraints = new()
-            {
-                MinimumSize = new Vector2(300, 300),
-                MaximumSize = new Vector2(2000, 2000),
-            };
             P.windowSystem.AddWindow(this);
         }
 
@@ -30,6 +26,17 @@ namespace ChilledLeves.Ui
 
         bool blacklist = C.blacklistFeature;
         bool whitelist = C.whitelistFeature;
+
+        public override void PreDraw()
+        {
+            base.PreDraw();
+            // Window 套用 SizeConstraints 時會再乘 GlobalScale，這裡先除掉，只留字級比。
+            SizeConstraints = new()
+            {
+                MinimumSize = new Vector2(300, 300).Scale() / ImGuiHelpers.GlobalScale,
+                MaximumSize = new Vector2(2000, 2000).Scale() / ImGuiHelpers.GlobalScale,
+            };
+        }
 
         public override void Draw()
         {
