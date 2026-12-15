@@ -18,9 +18,10 @@ namespace ChilledLeves.Scheduler.Tasks
         internal static void Enqueue(uint npcID, int classButton)
         {
             P.taskManager.Enqueue(() => UpdateItemAmounts(), "Updating Item Count");
+            P.taskManager.Enqueue(() => { GuildLeve.LastSelectedLeveId = 0; }, "Reset leve selection");
             TaskInteract.Enqueue(npcID);
             P.taskManager.Enqueue(() => GrabLeve(npcID, classButton), "Grabbing Leve from NPC", DConfig);
-            P.taskManager.Enqueue(() => LeaveLeveVendor(npcID), "Leaving the Leve NPC", DConfig);
+            P.taskManager.Enqueue(() => TaskGrabLeve.LeaveLeveVendor(npcID), "Leaving the Leve NPC", DConfig);
             P.taskManager.Enqueue(() => PlayerNotBusy(), "Waiting for player to not be busy" ,DConfig);
             P.taskManager.Enqueue(() => CheckLeve(leveId), "Checking if leve has been grabbed");
         }
@@ -45,24 +46,30 @@ namespace ChilledLeves.Scheduler.Tasks
             {
                 if (EzThrottler.Throttle("Opening the Levequests Window", 100))
                 {
-                    GenericHandlers.FireCallback("SelectString", true, classButton);
+                    GenericHandlers.FireNpcMenu(npcID, "理符類別", classButton);
                 }
             }
             else if (TryGetAddonByName<AtkUnitBase>("SelectYesno", out var SelectYesno) && IsAddonReady(SelectYesno))
             {
                 if (EzThrottler.Throttle("Accepting the leve", 500))
                 {
-                    GenericHandlers.FireCallback("SelectYesno", true, 0);
+                    GenericHandlers.FireSelectYesno("優先理符刷取：接理符");
                 }
             }
             else if (TryGetAddonMaster<GuildLeve>("GuildLeve", out var m) && m.IsAddonReady)
             {
-                HashSet<string> PotentionalLeves = new HashSet<string>();
+                HashSet<uint> PotentionalLeves = new HashSet<uint>();
+                var entries = m.Levequests;
+                var entryIds = new uint[entries.Length];
 
-                foreach (var l in m.Levequests)
+                for (var i = 0; i < entries.Length; i++)
                 {
-                    PotentionalLeves.Add(l.Name);
-                    PluginDebug($"Potentional Leves: {l.Name}");
+                    var l = entries[i];
+                    entryIds[i] = ResolveListedLeveId(l.Name, l.Level, npcID);
+                    if (entryIds[i] != 0)
+                        PotentionalLeves.Add(entryIds[i]);
+                    if (LogGate.DebugEnabled)
+                        PluginDebug($"Potentional Leves: {l.Name} [{entryIds[i]}]");
                 }
 
                 string? prioLeve = GetLowestPriorityLeveName(PotentionalLeves);
@@ -71,16 +78,19 @@ namespace ChilledLeves.Scheduler.Tasks
 
                 if (prioLeve != null)
                 {
-                    foreach (var l in m.Levequests)
+                    var sharedName = IsSharedLeveName(prioLeve);
+                    for (var i = 0; i < entries.Length; i++)
                     {
-                        if (l.Name == prioLeve)
+                        var l = entries[i];
+                        if (entryIds[i] == leveId)
                         {
                             if (TryGetAddonMaster<AddonMaster.JournalDetail>("JournalDetail", out var det) && det.IsAddonReady)
                             {
-                                if (GetNodeText("JournalDetail", 19) != prioLeve)
+                                if (GetNodeText("JournalDetail", 19) != prioLeve
+                                    || (sharedName && GuildLeve.LastSelectedLeveId != leveId))
                                 {
                                     if (EzThrottler.Throttle("Selecting the Leve"))
-                                        l.Select();
+                                        l.Select(leveId);
                                 }
                                 else if (GetNodeText("JournalDetail", 19) == prioLeve)
                                 {
@@ -106,46 +116,13 @@ namespace ChilledLeves.Scheduler.Tasks
             return false;
         }
 
-        internal static unsafe bool? LeaveLeveVendor(uint npcID)
-        {
-            var leaveButton = LeveNPCDict[npcID].LeaveButton;
-
-            if (TryGetAddonByName<AtkUnitBase>("SelectString", out var LeveWindow) && IsAddonReady(LeveWindow))
-            {
-                if (EzThrottler.Throttle("Leaving Leve Person", 500))
-                {
-                    GenericHandlers.FireCallback("SelectString", true, leaveButton);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("GuildLeve", out var GuildLeve) && IsAddonReady(GuildLeve))
-            {
-                if (EzThrottler.Throttle("Leaving Journal Window", 500))
-                {
-                    GenericHandlers.FireCallback("GuildLeve", true, -1);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("Talk", out var TalkAddon) && IsAddonActive("Talk"))
-            {
-                if (EzThrottler.Throttle("Talk Box", 100))
-                {
-                    GenericHandlers.FireCallback("Talk", true, 0);
-                }
-            }
-            else if (PlayerNotBusy())
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         internal static unsafe bool? CheckLeve(uint leveId)
         {
             if (!IsAccepted(leveId))
             {
                 PluginVerbos("You can't do anymore leves, stopping the process");
-                Svc.Chat.Print("No more potentional leves, stopping gathering mode");
-                SchedulerMain.DisablePlugin();
+                Svc.Chat.Print("No more potentional leves, stopping gathering mode".Loc());
+                SchedulerMain.StopBySelf();
             }
             else
                 return true;
@@ -153,10 +130,10 @@ namespace ChilledLeves.Scheduler.Tasks
             return false;
         }
 
-        private static string? GetLowestPriorityLeveName(HashSet<string> leveNames)
+        private static string? GetLowestPriorityLeveName(HashSet<uint> listedLeveIds)
         {
             var leve = LeveDictionary
-                        .Where(kvp => leveNames.Contains(kvp.Value.LeveName) && (CraftDictionary[kvp.Key].TurninAmount <= CraftDictionary[kvp.Key].CurrentItemAmount)) // Filter by HashSet and check the TurninAmount
+                        .Where(kvp => listedLeveIds.Contains(kvp.Key) && (CraftDictionary[kvp.Key].TurninAmount <= CraftDictionary[kvp.Key].CurrentItemAmount)) // Filter by HashSet and check the TurninAmount
                         .OrderBy(kvp => kvp.Value.Priority) // Sort by Priority
                         .FirstOrDefault(); // Get the first (lowest priority) or null if none found
 

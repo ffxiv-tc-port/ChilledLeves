@@ -1,5 +1,7 @@
 ﻿using ChilledLeves.Scheduler;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using Dalamud.Utility;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -65,14 +67,9 @@ namespace ChilledLeves.Ui
         #endregion
 
         public WorkListUi() : 
-            base($"Worklist [ChilledLeves] {P.GetType().Assembly.GetName().Version} ###WorkListChilledLeves")
+            base($"{"Worklist".Loc()} [ChilledLeves] {P.GetType().Assembly.GetName().Version} ###WorkListChilledLeves")
         {
             Flags = ImGuiWindowFlags.None;
-            SizeConstraints = new()
-            {
-                MinimumSize = new Vector2(400, 400),
-                MaximumSize = new Vector2(2000, 2000),
-            };
             P.windowSystem.AddWindow(this);
             AllowPinning = false;
             
@@ -85,6 +82,17 @@ namespace ChilledLeves.Ui
         }
 
         public void Dispose() { }
+
+        public override void PreDraw()
+        {
+            base.PreDraw();
+            // Window 套用 SizeConstraints 時會再乘 GlobalScale，這裡先除掉，只留字級比。
+            SizeConstraints = new()
+            {
+                MinimumSize = new Vector2(400, 400).Scale() / ImGuiHelpers.GlobalScale,
+                MaximumSize = new Vector2(2000, 2000).Scale() / ImGuiHelpers.GlobalScale,
+            };
+        }
 
         public override void Draw()
         {
@@ -120,12 +128,7 @@ namespace ChilledLeves.Ui
             {
                 try
                 {
-                    var json = File.ReadAllText(file);
-                    var options = new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    };
-                    var worklist = JsonSerializer.Deserialize<SavedWorklist>(json, options);
+                    var worklist = ParseWorklist(File.ReadAllText(file));
                     if (worklist != null)
                     {
                         savedWorklists.Add(worklist);
@@ -140,6 +143,22 @@ namespace ChilledLeves.Ui
 
             // Sort worklists by creation date (newest first)
             savedWorklists = savedWorklists.OrderByDescending(w => w.CreatedAt).ToList();
+        }
+
+        /// <summary>存檔與剪貼簿共用的讀入點：回傳的清單名稱與項目都不是 null、項目整理過。不是工作清單就回 null，格式壞掉照擲。</summary>
+        private static SavedWorklist? ParseWorklist(string json)
+        {
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            };
+            var worklist = JsonSerializer.Deserialize<SavedWorklist>(json, options);
+            if (worklist?.Entries == null)
+                return null;
+
+            worklist.Name ??= string.Empty;
+            worklist.Entries = LeveEntry.Sanitize(worklist.Entries);
+            return worklist;
         }
 
         // Export the current worklist to a JSON file
@@ -168,17 +187,16 @@ namespace ChilledLeves.Ui
                 string json = JsonSerializer.Serialize(worklist, options);
 
                 // If we're editing an existing worklist and the name hasn't changed, overwrite it
-                if (!_isNewList && !string.IsNullOrEmpty(_currentWorklistFile) &&
-                    Path.GetFileNameWithoutExtension(_currentWorklistFile).StartsWith(name))
+                if (!_isNewList && !string.IsNullOrEmpty(_currentWorklistFile) && IsSavedAs(_currentWorklistFile, name))
                 {
-                    File.WriteAllText(_currentWorklistFile, json);
+                    FilesystemUtil.WriteAllTextSafe(_currentWorklistFile, json);
                 }
                 else // Otherwise create a new file
                 {
                     string filename = $"{name}_{DateTime.Now:yyyyMMdd_HHmmss}.json";
                     string filePath = Path.Combine(WorklistDirectory, filename);
 
-                    File.WriteAllText(filePath, json);
+                    FilesystemUtil.WriteAllTextSafe(filePath, json);
 
                     // Update tracking for the current file
                     _currentWorklistFile = filePath;
@@ -201,6 +219,19 @@ namespace ChilledLeves.Ui
             }
         }
 
+        // 比檔案裡存的名稱，不比檔名：名稱本身可以有底線，只看「名稱_時間」的開頭會把「AB」當成「AB_C」的檔蓋掉。
+        private static bool IsSavedAs(string file, string name)
+        {
+            try
+            {
+                return ParseWorklist(File.ReadAllText(file))?.Name == name;
+            }
+            catch (Exception)
+            {
+                return false; // 讀不到就另存新檔，不覆寫。
+            }
+        }
+
         // Helper method to find a worklist file based on name and creation date
         private string FindWorklistFile(SavedWorklist worklist)
         {
@@ -211,12 +242,7 @@ namespace ChilledLeves.Ui
             {
                 try
                 {
-                    var json = File.ReadAllText(file);
-                    var options = new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    };
-                    var fileWorklist = JsonSerializer.Deserialize<SavedWorklist>(json, options);
+                    var fileWorklist = ParseWorklist(File.ReadAllText(file));
 
                     if (fileWorklist != null &&
                         fileWorklist.Name == worklist.Name &&
@@ -275,7 +301,8 @@ namespace ChilledLeves.Ui
             // Replace the current worklist with the imported one
             C.workList.Clear();
 
-            foreach (var entry in worklist.Entries)
+            // 再整理一次是為了拿到新物件：排程會遞減次數，不可改到 savedWorklists 裡的那一份。
+            foreach (var entry in LeveEntry.Sanitize(worklist.Entries))
             {
                 // Ensure the leve exists in the dictionary before adding it
                 if (LeveDictionary.ContainsKey(entry.LeveID))
@@ -314,14 +341,8 @@ namespace ChilledLeves.Ui
                     return;
                 }
 
-                // Define deserialization options
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true
-                };
-
-                var worklist = JsonSerializer.Deserialize<SavedWorklist>(clipboardText, options);
-                if (worklist == null || worklist.Entries == null)
+                var worklist = ParseWorklist(clipboardText);
+                if (worklist == null)
                 {
                     return;
                 }
@@ -442,7 +463,7 @@ namespace ChilledLeves.Ui
                 string json = JsonSerializer.Serialize(savedWorklists, options);
                 
                 string filePath = Path.Combine(WorklistDirectory, "saved_worklists.json");
-                File.WriteAllText(filePath, json);
+                FilesystemUtil.WriteAllTextSafe(filePath, json);
             }
             catch (Exception ex)
             {
@@ -559,9 +580,9 @@ namespace ChilledLeves.Ui
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
                 
                 float navButtonHeight = textLineHeight * 1.5f;
-                float btnPadding = 8 * fontScale;
-                float mainBtnWidth = ImGui.CalcTextSize("Main Window").X + btnPadding * 2;
-                float gatherBtnWidth = ImGui.CalcTextSize("Priority Leve Grind Window").X + btnPadding * 2;
+                float btnPadding = 8f.Scale();
+                float mainBtnWidth = ImGui.CalcTextSize("Main Window".Loc()).X + btnPadding * 2;
+                float gatherBtnWidth = ImGui.CalcTextSize("Priority Leve Grind Window".Loc()).X + btnPadding * 2;
                 
                 // Left-aligned buttons
                 ImGui.BeginGroup();
@@ -569,20 +590,22 @@ namespace ChilledLeves.Ui
                 // Start and Stop buttons 
                 using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
                 {
-                    if (!HasPlugin("vnavmesh"))
+                    if (!P.navmesh.Ready)
                     {
                         // Check if button is clicked
-                        if (ImGui.Button(buttonText, new Vector2(gatherBtnWidth / 2, navButtonHeight)))
+                        if (ImGui.Button(buttonText.Loc(), new Vector2(gatherBtnWidth / 2, navButtonHeight)))
                         {
-                            ImGui.SetClipboardText("https://puni.sh/api/repository/veyn");
+                            ImGui.SetClipboardText(IPC.NavmeshIPC.Repo);
                             buttonText = "Copied to Clipboard";
                             lastClickTime = (float)ImGui.GetTime(); // Store the current ImGui time
                         }
 
-                        if (ImGui.IsItemHovered())
+                        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                         {
+                            // 這裡還在 ImRaii.Disabled 區段內，不把 Alpha 推回 1 說明框會跟著變淡。
+                            using var tooltipAlpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, 1f);
                             ImGui.BeginTooltip();
-                            ImGui.Text("Press the button to copy the repo to your clipboard");
+                            ImGui.Text("Press the button to copy the repo to your clipboard".Loc());
                             ImGui.EndTooltip();
                         }
 
@@ -592,9 +615,9 @@ namespace ChilledLeves.Ui
                             buttonText = "Need Navmesh Installed";
                         }
                     }
-                    else if (HasPlugin("vnavmesh"))
+                    else if (P.navmesh.Ready)
                     {
-                        if (ImGui.Button("Start", new Vector2(gatherBtnWidth / 2, navButtonHeight)))
+                        if (ImGui.Button("Start".Loc(), new Vector2(gatherBtnWidth / 2, navButtonHeight)))
                         {
                             SchedulerMain.WorkListMode = true;
                             SchedulerMain.EnablePlugin();
@@ -604,20 +627,20 @@ namespace ChilledLeves.Ui
                 ImGui.SameLine();
                 using (ImRaii.Disabled(!SchedulerMain.AreWeTicking))
                 {
-                    if (ImGui.Button("Stop", new Vector2(gatherBtnWidth / 2, navButtonHeight)))
+                    if (ImGui.Button("Stop".Loc(), new Vector2(gatherBtnWidth / 2, navButtonHeight)))
                     {
-                        SchedulerMain.DisablePlugin();
+                        SchedulerMain.StopByUser();
                     }
                 }
 
-                if (ImGui.Button("Main Window", new Vector2(mainBtnWidth, navButtonHeight)))
+                if (ImGui.Button("Main Window".Loc(), new Vector2(mainBtnWidth, navButtonHeight)))
                 {
                     P.mainWindow.IsOpen = true;
                 }
                 
                 ImGui.SameLine();
                 
-                if (ImGui.Button("Priority Leve Grind Window", new Vector2(gatherBtnWidth, navButtonHeight)))
+                if (ImGui.Button("Priority Leve Grind Window".Loc(), new Vector2(gatherBtnWidth, navButtonHeight)))
                 {
                     P.gatherModeUi.IsOpen = true;
                 }
@@ -626,11 +649,11 @@ namespace ChilledLeves.Ui
                 
                 // Right-aligned allowances info
                 float windowWidth = ImGui.GetWindowWidth();
-                string allowancesInfo = $"Allowances: {Allowances}/100 | Next in: {NextAllowances:hh\\:mm\\:ss}";
+                string allowancesInfo = "Allowances: ??/100 | Next in: ??".Loc(Allowances, NextAllowances.ToString("hh':'mm':'ss"));
                 float infoWidth = ImGui.CalcTextSize(allowancesInfo).X;
                 
                 // Increased padding to prevent text from being cut off
-                float extraPadding = 20 * fontScale;
+                float extraPadding = 20f.Scale();
                 ImGui.SameLine(windowWidth - infoWidth - btnPadding - extraPadding);
                 
                 // Add ice theme styling for the text
@@ -644,9 +667,9 @@ namespace ChilledLeves.Ui
             else
             {
                 float navButtonHeight = textLineHeight * 1.5f;
-                float btnPadding = 8 * fontScale;
-                float mainBtnWidth = ImGui.CalcTextSize("Main Window").X + btnPadding * 2;
-                float gatherBtnWidth = ImGui.CalcTextSize("Priority Leve Grind Window").X + btnPadding * 2;
+                float btnPadding = 8f.Scale();
+                float mainBtnWidth = ImGui.CalcTextSize("Main Window".Loc()).X + btnPadding * 2;
+                float gatherBtnWidth = ImGui.CalcTextSize("Priority Leve Grind Window".Loc()).X + btnPadding * 2;
 
                 // Left-aligned buttons
 
@@ -654,20 +677,21 @@ namespace ChilledLeves.Ui
                 // Start and Stop buttons 
                 using (ImRaii.Disabled(SchedulerMain.AreWeTicking))
                 {
-                    if (!HasPlugin("vnavmesh"))
+                    if (!P.navmesh.Ready)
                     {
                         // Check if button is clicked
-                        if (ImGui.Button(buttonText, new Vector2(gatherBtnWidth / 2, navButtonHeight)))
+                        if (ImGui.Button(buttonText.Loc(), new Vector2(gatherBtnWidth / 2, navButtonHeight)))
                         {
-                            ImGui.SetClipboardText("https://puni.sh/api/repository/veyn");
+                            ImGui.SetClipboardText(IPC.NavmeshIPC.Repo);
                             buttonText = "Copied to Clipboard";
                             lastClickTime = (float)ImGui.GetTime(); // Store the current ImGui time
                         }
 
-                        if (ImGui.IsItemHovered())
+                        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                         {
+                            using var tooltipAlpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, 1f);
                             ImGui.BeginTooltip();
-                            ImGui.Text("Press the button to copy the repo to your clipboard");
+                            ImGui.Text("Press the button to copy the repo to your clipboard".Loc());
                             ImGui.EndTooltip();
                         }
 
@@ -677,9 +701,9 @@ namespace ChilledLeves.Ui
                             buttonText = "Need Navmesh Installed";
                         }
                     }
-                    else if (HasPlugin("vnavmesh"))
+                    else if (P.navmesh.Ready)
                     {
-                        if (ImGui.Button("Start", new Vector2(gatherBtnWidth / 2, navButtonHeight)))
+                        if (ImGui.Button("Start".Loc(), new Vector2(gatherBtnWidth / 2, navButtonHeight)))
                         {
                             SchedulerMain.WorkListMode = true;
                             SchedulerMain.EnablePlugin();
@@ -689,19 +713,19 @@ namespace ChilledLeves.Ui
                 ImGui.SameLine();
                 using (ImRaii.Disabled(!SchedulerMain.AreWeTicking))
                 {
-                    if (ImGui.Button("Stop", new Vector2(gatherBtnWidth / 2, navButtonHeight)))
+                    if (ImGui.Button("Stop".Loc(), new Vector2(gatherBtnWidth / 2, navButtonHeight)))
                     {
-                        SchedulerMain.DisablePlugin();
+                        SchedulerMain.StopByUser();
                     }
                 }
-                if (ImGui.Button("Main Window", new Vector2(mainBtnWidth, navButtonHeight)))
+                if (ImGui.Button("Main Window".Loc(), new Vector2(mainBtnWidth, navButtonHeight)))
                 {
                     P.mainWindow.IsOpen = true;
                 }
                 
                 ImGui.SameLine();
                 
-                if (ImGui.Button("Priority Leve Grind Window", new Vector2(gatherBtnWidth, navButtonHeight)))
+                if (ImGui.Button("Priority Leve Grind Window".Loc(), new Vector2(gatherBtnWidth, navButtonHeight)))
                 {
                     P.gatherModeUi.IsOpen = true;
                 }
@@ -710,11 +734,11 @@ namespace ChilledLeves.Ui
                 
                 // Right-aligned allowances info
                 float windowWidth = ImGui.GetWindowWidth();
-                string allowancesInfo = $"Allowances: {Allowances}/100 | Next in: {NextAllowances:hh\\:mm\\:ss}";
+                string allowancesInfo = "Allowances: ??/100 | Next in: ??".Loc(Allowances, NextAllowances.ToString("hh':'mm':'ss"));
                 float infoWidth = ImGui.CalcTextSize(allowancesInfo).X;
                 
                 // Increased padding to prevent text from being cut off
-                float extraPadding = 20 * fontScale;
+                float extraPadding = 20f.Scale();
                 ImGui.SameLine(windowWidth - infoWidth - btnPadding - extraPadding);
                 ImGui.Text(allowancesInfo);
             }
@@ -723,7 +747,7 @@ namespace ChilledLeves.Ui
             ImGui.Separator();
             ImGui.Spacing();
             
-            ImGui.Text($"Amount of Accepted Leves: {GetNumAcceptedLeveQuests()}");
+            ImGui.Text("Amount of Accepted Leves: ??".Loc(GetNumAcceptedLeveQuests()));
 
             #endregion
 
@@ -740,7 +764,7 @@ namespace ChilledLeves.Ui
             }
             
             ImGui.SameLine();
-            ImGui.Text("Keep list after completion?");
+            ImGui.Text("Keep list after completion?".Loc());
             
             if (usingIceTheme)
             {
@@ -754,7 +778,7 @@ namespace ChilledLeves.Ui
             }
             
             ImGui.SameLine();
-            ImGui.Text("Increase delay between leves");
+            ImGui.Text("Increase delay between leves".Loc());
             
             if (usingIceTheme)
             {
@@ -768,7 +792,7 @@ namespace ChilledLeves.Ui
             }
             
             ImGui.SameLine();
-            ImGui.Text("Grab multiple leve's from vendor");
+            ImGui.Text("Grab multiple leve's from vendor".Loc());
 
             if (usingIceTheme)
             {
@@ -782,30 +806,30 @@ namespace ChilledLeves.Ui
             }
 
             ImGui.SameLine();
-            ImGui.Text("Repeat Last Leve");
+            ImGui.Text("Repeat Last Leve".Loc());
 
             // Create a row of buttons for different actions
-            float buttonSpacing = 10 * fontScale;
+            float buttonSpacing = 10f.Scale();
             float availWidth = ImGui.GetContentRegionAvail().X;
             float buttonHeight = textLineHeight * 1.5f;
 
             // Artisan export button
-            string artisanPreCraft = "Artisan Pre-Crafts";
+            string artisanPreCraft = "Artisan Pre-Crafts".Loc();
             var artisanPCbuttonSize = ImGui.CalcTextSize(artisanPreCraft);
             float artisanPCBtnWidth = artisanPCbuttonSize.X + ImGui.GetStyle().FramePadding.X * 2 * fontScale;
 
             // Artisan export button
-            string artisanFinal = "Artisan Final Items";
+            string artisanFinal = "Artisan Final Items".Loc();
             var buttonSize = ImGui.CalcTextSize(artisanFinal);
             float artisanFinalBtnWidth = buttonSize.X + ImGui.GetStyle().FramePadding.X * 2 * fontScale;
 
             // Teamcraft List button
-            string teamcraftList = "Teamcraft Link";
+            string teamcraftList = "Teamcraft Link".Loc();
             var tcbuttonSize = ImGui.CalcTextSize(teamcraftList);
             float tcBtnWidth = tcbuttonSize.X + ImGui.GetStyle().FramePadding.X * 2 * fontScale;
 
             // Import/Export button
-            string importExport = "Import/Export Worklists";
+            string importExport = "Import/Export Worklists".Loc();
             var ieBtnSize = ImGui.CalcTextSize(importExport);
             float ieBtnWidth = ieBtnSize.X + ImGui.GetStyle().FramePadding.X * 2 * fontScale;
             
@@ -829,8 +853,8 @@ namespace ChilledLeves.Ui
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.BeginTooltip();
-                    ImGui.Text("Exports the items you need as a \"Pre-craft Items\" list. \n" +
-                               "Does not include Final Items");
+                    ImGui.Text(("Exports the items you need as a \"Pre-craft Items\" list. \n" +
+                               "Does not include Final Items").Loc());
                     ImGui.EndTooltip();
                 }
 
@@ -844,8 +868,8 @@ namespace ChilledLeves.Ui
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.BeginTooltip();
-                    ImGui.Text("Exports the items you need as a \"Final Items\" list. \n" +
-                               "Does not include Pre-Crafts");
+                    ImGui.Text(("Exports the items you need as a \"Final Items\" list. \n" +
+                               "Does not include Pre-Crafts").Loc());
                     ImGui.EndTooltip();
                 }
 
@@ -858,7 +882,7 @@ namespace ChilledLeves.Ui
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.BeginTooltip();
-                    ImGui.Text("Copy Teamcraft Link");
+                    ImGui.Text("Copy Teamcraft Link".Loc());
                     ImGui.EndTooltip();
                 }
 
@@ -901,7 +925,7 @@ namespace ChilledLeves.Ui
             if (ImGui.IsItemHovered())
             {
                 ImGui.BeginTooltip();
-                ImGui.Text("Save and load worklists from JSON files");
+                ImGui.Text("Save and load worklists from JSON files".Loc());
                 ImGui.EndTooltip();
             }
             
@@ -920,21 +944,21 @@ namespace ChilledLeves.Ui
                     if (ImGui.BeginTabBar("ImportExportTabs", ImGuiTabBarFlags.None))
                     {
                         // Save tab
-                        if (ImGui.BeginTabItem("Active Worklist"))
+                        if (ImGui.BeginTabItem("Active Worklist".Loc() + "###ActiveWorklistTab"))
                         {
                             DrawSaveWorklistSection(currentInstance, textLineHeight, usingIceTheme);
                             ImGui.EndTabItem();
                         }
                         
                         // Load tab
-                        if (ImGui.BeginTabItem("Saved Worklists"))
+                        if (ImGui.BeginTabItem("Saved Worklists".Loc() + "###SavedWorklistsTab"))
                         {
                             DrawSavedWorklistsSection(currentInstance, textLineHeight, usingIceTheme);
                             ImGui.EndTabItem();
                         }
                         
                         // Import tab
-                        if (ImGui.BeginTabItem("Import"))
+                        if (ImGui.BeginTabItem("Import".Loc() + "###ImportTab"))
                         {
                             DrawImportSection(currentInstance, textLineHeight, usingIceTheme);
                             ImGui.EndTabItem();
@@ -950,21 +974,21 @@ namespace ChilledLeves.Ui
                     if (ImGui.BeginTabBar("ImportExportTabs", ImGuiTabBarFlags.None))
                     {
                         // Save tab
-                        if (ImGui.BeginTabItem("Active Worklist"))
+                        if (ImGui.BeginTabItem("Active Worklist".Loc() + "###ActiveWorklistTab"))
                         {
                             DrawSaveWorklistSection(currentInstance, textLineHeight, usingIceTheme);
                             ImGui.EndTabItem();
                         }
                         
                         // Load tab
-                        if (ImGui.BeginTabItem("Saved Worklists"))
+                        if (ImGui.BeginTabItem("Saved Worklists".Loc() + "###SavedWorklistsTab"))
                         {
                             DrawSavedWorklistsSection(currentInstance, textLineHeight, usingIceTheme);
                             ImGui.EndTabItem();
                         }
                         
                         // Import tab
-                        if (ImGui.BeginTabItem("Import"))
+                        if (ImGui.BeginTabItem("Import".Loc() + "###ImportTab"))
                         {
                             DrawImportSection(currentInstance, textLineHeight, usingIceTheme);
                             ImGui.EndTabItem();
@@ -984,11 +1008,11 @@ namespace ChilledLeves.Ui
             {
                 currentInstance._importConfirmationOpen = importConfirmOpen;
                 
-                ImGui.Text("This will replace your current worklist. Are you sure?");
+                ImGui.Text("This will replace your current worklist. Are you sure?".Loc());
                 if (currentInstance._worklistToImport != null)
                 {
                     ImGui.TextColored(new Vector4(0.9f, 0.9f, 0.3f, 1.0f), 
-                        $"Importing: {currentInstance._worklistToImport.Name} ({currentInstance._worklistToImport.Entries.Count} items)");
+                        "Importing: ?? (?? items)".Loc(currentInstance._worklistToImport.Name, currentInstance._worklistToImport.Entries.Count));
                 }
                 ImGui.Separator();
                 
@@ -1002,7 +1026,7 @@ namespace ChilledLeves.Ui
                     int btnPopupStyleCount = ThemeHelper.PushButtonStyle();
                     ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
                     
-                    if (ImGui.Button("Cancel", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Cancel".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         currentInstance._worklistToImport = null;
                         currentInstance._importConfirmationOpen = false;
@@ -1011,7 +1035,7 @@ namespace ChilledLeves.Ui
                     
                     ImGui.SameLine();
                     
-                    if (ImGui.Button("Import", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Import".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         if (currentInstance._worklistToImport != null)
                         {
@@ -1027,7 +1051,7 @@ namespace ChilledLeves.Ui
                 }
                 else
                 {
-                    if (ImGui.Button("Cancel", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Cancel".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         currentInstance._worklistToImport = null;
                         currentInstance._importConfirmationOpen = false;
@@ -1036,7 +1060,7 @@ namespace ChilledLeves.Ui
                     
                     ImGui.SameLine();
                     
-                    if (ImGui.Button("Import", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Import".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         if (currentInstance._worklistToImport != null)
                         {
@@ -1062,11 +1086,11 @@ namespace ChilledLeves.Ui
             {
                 currentInstance._clipboardImportConfirmationOpen = clipboardImportConfirmOpen;
                 
-                ImGui.Text("This will replace your current worklist with data from clipboard. Continue?");
+                ImGui.Text("This will replace your current worklist with data from clipboard. Continue?".Loc());
                 if (currentInstance._clipboardWorklist != null)
                 {
                     ImGui.TextColored(new Vector4(0.9f, 0.9f, 0.3f, 1.0f),
-                        $"Importing: {currentInstance._clipboardWorklist.Name} ({currentInstance._clipboardWorklist.Entries.Count} items)");
+                        "Importing: ?? (?? items)".Loc(currentInstance._clipboardWorklist.Name, currentInstance._clipboardWorklist.Entries.Count));
                 }
                 ImGui.Separator();
 
@@ -1080,7 +1104,7 @@ namespace ChilledLeves.Ui
                     int btnPopupStyleCount = ThemeHelper.PushButtonStyle();
                     ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
 
-                    if (ImGui.Button("Cancel", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Cancel".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         currentInstance._clipboardWorklist = null;
                         currentInstance._clipboardImportConfirmationOpen = false;
@@ -1089,7 +1113,7 @@ namespace ChilledLeves.Ui
 
                     ImGui.SameLine();
 
-                    if (ImGui.Button("Import", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Import".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         if (currentInstance._clipboardWorklist != null)
                         {
@@ -1104,7 +1128,7 @@ namespace ChilledLeves.Ui
                 }
                 else
                 {
-                    if (ImGui.Button("Cancel", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Cancel".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         currentInstance._clipboardWorklist = null;
                         currentInstance._clipboardImportConfirmationOpen = false;
@@ -1113,7 +1137,7 @@ namespace ChilledLeves.Ui
 
                     ImGui.SameLine();
 
-                    if (ImGui.Button("Import", new Vector2(buttonWidth, 0)))
+                    if (ImGui.Button("Import".Loc(), new Vector2(buttonWidth, 0)))
                     {
                         if (currentInstance._clipboardWorklist != null)
                         {
@@ -1155,20 +1179,25 @@ namespace ChilledLeves.Ui
                 ImGui.PushStyleColor(ImGuiCol.TableHeaderBg, ThemeHelper.DeepIceBlue);
                 int headerStyleCount = ThemeHelper.PushHeaderStyle();
 
-            if (ImGui.BeginTable($"Workshop List", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.Reorderable))
-            {
-                ImGui.TableSetupColumn("Level###CrafterLevels", ImGuiTableColumnFlags.WidthFixed, col0Width);
-                ImGui.TableSetupColumn("Leve Name###CrafterLeveNames", ImGuiTableColumnFlags.WidthFixed, col1Width);
-                ImGui.TableSetupColumn("Run Amount###CrafterRunAmounts", ImGuiTableColumnFlags.WidthFixed, col2Width);
-                ImGui.TableSetupColumn("Item Turnin###CrafterTurninItems", ImGuiTableColumnFlags.WidthFixed, col3Width);
-                ImGui.TableSetupColumn("Need###CrafterAmountNecessary", ImGuiTableColumnFlags.WidthFixed, col4Width);
-                    ImGui.TableSetupColumn("Have###CrafterCompleteCheck", ImGuiTableColumnFlags.WidthFixed, col5Width);
-                    ImGui.TableSetupColumn("Remove###CrafterLevesRemoveWorkList", ImGuiTableColumnFlags.WidthFixed, col6Width);
+                // BeginTable 回 false 時也要彈：推彈不可只放在 true 分支裡。
+                var workshopTableOpen = ImGui.BeginTable($"Workshop List", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.Reorderable);
+                if (workshopTableOpen)
+                {
+                    ImGui.TableSetupColumn("Level".Loc() + "###CrafterLevels", ImGuiTableColumnFlags.WidthFixed, col0Width);
+                    ImGui.TableSetupColumn("Leve Name".Loc() + "###CrafterLeveNames", ImGuiTableColumnFlags.WidthFixed, col1Width);
+                    ImGui.TableSetupColumn("Run Amount".Loc() + "###CrafterRunAmounts", ImGuiTableColumnFlags.WidthFixed, col2Width);
+                    ImGui.TableSetupColumn("Item Turnin".Loc() + "###CrafterTurninItems", ImGuiTableColumnFlags.WidthFixed, col3Width);
+                    ImGui.TableSetupColumn("Need".Loc() + "###CrafterAmountNecessary", ImGuiTableColumnFlags.WidthFixed, col4Width);
+                    ImGui.TableSetupColumn("Have".Loc() + "###CrafterCompleteCheck", ImGuiTableColumnFlags.WidthFixed, col5Width);
+                    ImGui.TableSetupColumn("Remove".Loc() + "###CrafterLevesRemoveWorkList", ImGuiTableColumnFlags.WidthFixed, col6Width);
 
-                ImGui.TableHeadersRow();
+                    ImGui.TableHeadersRow();
+                }
 
-                    ImGui.PopStyleColor(headerStyleCount + 1);
-                    
+                ImGui.PopStyleColor(headerStyleCount + 1);
+
+                if (workshopTableOpen)
+                {
                     DrawWorklistRows(textLineHeight, fontScale, usingIceTheme);
                     
                     ImGui.EndTable();
@@ -1180,13 +1209,13 @@ namespace ChilledLeves.Ui
             {
                 if (ImGui.BeginTable($"Workshop List", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.Reorderable))
                 {
-                    ImGui.TableSetupColumn("Level###CrafterLevels", ImGuiTableColumnFlags.WidthFixed, col0Width);
-                    ImGui.TableSetupColumn("Leve Name###CrafterLeveNames", ImGuiTableColumnFlags.WidthFixed, col1Width);
-                    ImGui.TableSetupColumn("Run Amount###CrafterRunAmounts", ImGuiTableColumnFlags.WidthFixed, col2Width);
-                    ImGui.TableSetupColumn("Item Turnin###CrafterTurninItems", ImGuiTableColumnFlags.WidthFixed, col3Width);
-                    ImGui.TableSetupColumn("Need###CrafterAmountNecessary", ImGuiTableColumnFlags.WidthFixed, col4Width);
-                    ImGui.TableSetupColumn("Have###CrafterCompleteCheck", ImGuiTableColumnFlags.WidthFixed, col5Width);
-                    ImGui.TableSetupColumn("Remove###CrafterLevesRemoveWorkList", ImGuiTableColumnFlags.WidthFixed, col6Width);
+                    ImGui.TableSetupColumn("Level".Loc() + "###CrafterLevels", ImGuiTableColumnFlags.WidthFixed, col0Width);
+                    ImGui.TableSetupColumn("Leve Name".Loc() + "###CrafterLeveNames", ImGuiTableColumnFlags.WidthFixed, col1Width);
+                    ImGui.TableSetupColumn("Run Amount".Loc() + "###CrafterRunAmounts", ImGuiTableColumnFlags.WidthFixed, col2Width);
+                    ImGui.TableSetupColumn("Item Turnin".Loc() + "###CrafterTurninItems", ImGuiTableColumnFlags.WidthFixed, col3Width);
+                    ImGui.TableSetupColumn("Need".Loc() + "###CrafterAmountNecessary", ImGuiTableColumnFlags.WidthFixed, col4Width);
+                    ImGui.TableSetupColumn("Have".Loc() + "###CrafterCompleteCheck", ImGuiTableColumnFlags.WidthFixed, col5Width);
+                    ImGui.TableSetupColumn("Remove".Loc() + "###CrafterLevesRemoveWorkList", ImGuiTableColumnFlags.WidthFixed, col6Width);
                     
                     ImGui.TableHeadersRow();
                     
@@ -1197,20 +1226,28 @@ namespace ChilledLeves.Ui
             }
         }
 
+        // 每幀重用的「工作清單理符 → 第一筆項目」索引：取代對字典每一筆做 workList.Any（每筆一個閉包＋委派）。
+        // 列序照舊跟字典走（表的列順序）。只在 Draw 裡用。
+        private static readonly Dictionary<uint, LeveEntry> worklistIndex = new();
+
         private static void DrawWorklistRows(float textLineHeight, float fontScale, bool usingIceTheme)
         {
+            worklistIndex.Clear();
+            foreach (var entry in C.workList)
+                worklistIndex.TryAdd(entry.LeveID, entry);
+
             foreach (var kdp in LeveDictionary)
             {
                 var leveID = kdp.Key;
+                if (!worklistIndex.TryGetValue(leveID, out var WorklistInput))
+                {
+                    continue;
+                }
+
                 var leveLevel = kdp.Value.Level;
                 var leveName = kdp.Value.LeveName;
                 var jobAssignment = kdp.Value.JobAssignmentType;
                 var jobIcon = LeveTypeDict[jobAssignment].AssignmentIcon;
-
-                if (!C.workList.Any(x => x.LeveID == leveID))
-                {
-                    continue;
-                }
 
                 ImGui.TableNextRow();
 
@@ -1224,13 +1261,12 @@ namespace ChilledLeves.Ui
                 // Scale icon size based on text line height
                 float iconSize = Math.Max(25, textLineHeight * 1.5f);
                 ImGui.Image(jobIcon.GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize));
-                ImGui.SameLine(0, 5 * fontScale);
+                ImGui.SameLine(0, 5f.Scale());
                 ImGui.AlignTextToFramePadding();
                 CenterTextInHeight($"{leveName}");
 
                 // Column 2 | Amount to Run
                 ImGui.TableNextColumn();
-                var WorklistInput = C.workList.Where(x => x.LeveID == leveID).FirstOrDefault();
                 var input = WorklistInput.InputValue;
 
                 float availableWidth = ImGui.GetContentRegionAvail().X;
@@ -1279,7 +1315,7 @@ namespace ChilledLeves.Ui
                         ImGui.Image(ItemImage.Handle, new Vector2(iconSize * 2, iconSize * 2));
                         ImGui.EndTooltip();
                     }
-                    ImGui.SameLine(0, 5 * fontScale);
+                    ImGui.SameLine(0, 5f.Scale());
                     ImGui.AlignTextToFramePadding();
                     CenterTextInHeight($"{itemName}");
                     if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
@@ -1289,7 +1325,7 @@ namespace ChilledLeves.Ui
                     if (ImGui.IsItemHovered())
                     {
                         ImGui.BeginTooltip();
-                        ImGui.Text("Left click to copy item to clipboard");
+                        ImGui.Text("Left click to copy item to clipboard".Loc());
                         ImGui.EndTooltip();
                     }
 
@@ -1309,7 +1345,7 @@ namespace ChilledLeves.Ui
                     if (ImGui.IsItemHovered())
                     {
                         ImGui.BeginTooltip();
-                        ImGui.Text($"Have: {haveAmount}");
+                        ImGui.Text("Have: ??".Loc(haveAmount));
                         ImGui.EndTooltip();
                     }
                 }
@@ -1324,7 +1360,7 @@ namespace ChilledLeves.Ui
 
                     if (ImGuiEx.IconButton(FontAwesomeIcon.Trash, "Remove From LeveList"))
                     {
-                        C.workList.Remove(C.workList.Where(x => x.LeveID == leveID).FirstOrDefault());
+                        C.workList.Remove(WorklistInput);
                         C.Save();
                     }
 
@@ -1335,7 +1371,7 @@ namespace ChilledLeves.Ui
                 {
                     if (ImGuiEx.IconButton(FontAwesomeIcon.Trash, "Remove From LeveList"))
                     {
-                        C.workList.Remove(C.workList.Where(x => x.LeveID == leveID).FirstOrDefault());
+                        C.workList.Remove(WorklistInput);
                         C.Save();
                     }
                 }
@@ -1413,10 +1449,10 @@ namespace ChilledLeves.Ui
                 ImGui.PushID(originalIndex);
 
                 float columnWidth = ImGui.GetColumnWidth();
-                float buttonSpacing = 8 * ImGui.GetIO().FontGlobalScale;
+                float buttonSpacing = 8f.Scale();
                 float buttonWidth = (columnWidth - buttonSpacing) / 2 - 4;
                 
-                float minButtonWidth = Math.Max(60, ImGui.CalcTextSize("Import").X + 16);
+                float minButtonWidth = Math.Max(60, ImGui.CalcTextSize("Import".Loc()).X + 16);
                 buttonWidth = Math.Max(buttonWidth, minButtonWidth);
 
                 if (usingIceTheme)
@@ -1427,7 +1463,7 @@ namespace ChilledLeves.Ui
                     ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.25f, 0.6f, 0.8f, 0.9f));
                     ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.3f, 0.7f, 0.9f, 1.0f));
 
-                    if (ImGui.Button("Import", new Vector2(buttonWidth, textLineHeight * 1.2f)))
+                    if (ImGui.Button("Import".Loc(), new Vector2(buttonWidth, textLineHeight * 1.2f)))
                     {
                         currentInstance.selectedWorklistIndex = originalIndex;
                         currentInstance.ImportWorklist(worklist);
@@ -1444,7 +1480,7 @@ namespace ChilledLeves.Ui
                     ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.8f, 0.2f, 0.2f, 0.9f));
                     ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.9f, 0.3f, 0.3f, 1.0f));
 
-                    if (ImGui.Button("Delete", new Vector2(buttonWidth, textLineHeight * 1.2f)))
+                    if (ImGui.Button("Delete".Loc(), new Vector2(buttonWidth, textLineHeight * 1.2f)))
                     {
                         currentInstance.DeleteWorklist(originalIndex);
                     }
@@ -1458,7 +1494,7 @@ namespace ChilledLeves.Ui
                     ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.25f, 0.6f, 0.8f, 0.9f));
                     ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.3f, 0.7f, 0.9f, 1.0f));
 
-                    if (ImGui.Button("Import", new Vector2(buttonWidth, textLineHeight * 1.2f)))
+                    if (ImGui.Button("Import".Loc(), new Vector2(buttonWidth, textLineHeight * 1.2f)))
                     {
                         currentInstance.selectedWorklistIndex = originalIndex;
                         currentInstance.ImportWorklist(worklist);
@@ -1472,7 +1508,7 @@ namespace ChilledLeves.Ui
                     ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.8f, 0.2f, 0.2f, 0.9f));
                     ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.9f, 0.3f, 0.3f, 1.0f));
 
-                    if (ImGui.Button("Delete", new Vector2(buttonWidth, textLineHeight * 1.2f)))
+                    if (ImGui.Button("Delete".Loc(), new Vector2(buttonWidth, textLineHeight * 1.2f)))
                     {
                         currentInstance.DeleteWorklist(originalIndex);
                     }
@@ -1492,11 +1528,11 @@ namespace ChilledLeves.Ui
                 int textStyleCount = ThemeHelper.PushHeadingTextStyle();
                 if (currentInstance._isNewList)
                 {
-                    ImGui.Text("Active Worklist");
+                    ImGui.Text("Active Worklist".Loc());
                 }
                 else
                 {
-                    ImGui.Text("Edit Current Worklist");
+                    ImGui.Text("Edit Current Worklist".Loc());
                 }
                 ImGui.PopStyleColor(textStyleCount);
             }
@@ -1504,11 +1540,11 @@ namespace ChilledLeves.Ui
             {
                 if (currentInstance._isNewList)
                 {
-                    ImGui.Text("Active Worklist");
+                    ImGui.Text("Active Worklist".Loc());
                 }
                 else
                 {
-                    ImGui.Text("Edit Current Worklist");
+                    ImGui.Text("Edit Current Worklist".Loc());
                 }
             }
             
@@ -1519,12 +1555,12 @@ namespace ChilledLeves.Ui
             if (!currentInstance._isNewList && !string.IsNullOrEmpty(currentInstance._currentWorklistFile))
             {
                 ImGui.TextColored(new Vector4(0.9f, 0.7f, 0.2f, 1.0f), 
-                    $"Using worklist: {currentInstance.exportWorklistName}");
+                    "Using worklist: ??".Loc(currentInstance.exportWorklistName));
                 ImGui.Spacing();
             }
             
             ImGui.AlignTextToFramePadding();
-            ImGui.Text("Worklist Name:");
+            ImGui.Text("Worklist Name:".Loc());
             ImGui.SameLine();
             
             float inputWidth = ImGui.GetContentRegionAvail().X;
@@ -1550,7 +1586,7 @@ namespace ChilledLeves.Ui
             if (!currentInstance._isNewList)
             {
                 ImGui.SameLine();
-                if (ImGui.Button("Clear", new Vector2(50, 0)))
+                if (ImGui.Button("Clear".Loc(), new Vector2(50f.Scale(), 0)))
                 {
                     currentInstance._isNewList = true;
                     currentInstance._currentWorklistFile = string.Empty;
@@ -1560,7 +1596,7 @@ namespace ChilledLeves.Ui
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.BeginTooltip();
-                    ImGui.Text("Clear current worklist and start a new one");
+                    ImGui.Text("Clear current worklist and start a new one".Loc());
                     ImGui.EndTooltip();
                 }
             }
@@ -1568,7 +1604,7 @@ namespace ChilledLeves.Ui
             ImGui.Spacing();
             
             bool canExport = !string.IsNullOrWhiteSpace(currentInstance.exportWorklistName) && C.workList.Count > 0;
-            string buttonLabel = currentInstance._isNewList ? "Save New Worklist" : "Save Changes";
+            string buttonLabel = currentInstance._isNewList ? "Save New Worklist".Loc() : "Save Changes".Loc();
             
             float buttonWidth = Math.Min(ImGui.GetContentRegionAvail().X * 0.7f, 250);
             float buttonHeight = textLineHeight * 1.2f;
@@ -1603,16 +1639,16 @@ namespace ChilledLeves.Ui
                 }
             }
             
-            if (ImGui.IsItemHovered() && !canExport)
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && !canExport)
             {
                 ImGui.BeginTooltip();
                 if (C.workList.Count == 0)
                 {
-                    ImGui.Text("Worklist is empty. Add items before saving.");
+                    ImGui.Text("Worklist is empty. Add items before saving.".Loc());
                 }
                 else
                 {
-                    ImGui.Text("Enter a name for the worklist to save");
+                    ImGui.Text("Enter a name for the worklist to save".Loc());
                 }
                 ImGui.EndTooltip();
             }
@@ -1629,7 +1665,7 @@ namespace ChilledLeves.Ui
                     int btnNewListStyleCount = ThemeHelper.PushButtonStyle();
                     ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
                     
-                    if (ImGui.Button("Create New List", new Vector2(buttonWidth, buttonHeight)))
+                    if (ImGui.Button("Create New List".Loc(), new Vector2(buttonWidth, buttonHeight)))
                     {
                         currentInstance._isNewList = true;
                         currentInstance._currentWorklistFile = string.Empty;
@@ -1641,7 +1677,7 @@ namespace ChilledLeves.Ui
                 }
                 else
                 {
-                    if (ImGui.Button("Create New List", new Vector2(buttonWidth, buttonHeight)))
+                    if (ImGui.Button("Create New List".Loc(), new Vector2(buttonWidth, buttonHeight)))
                     {
                         currentInstance._isNewList = true;
                         currentInstance._currentWorklistFile = string.Empty;
@@ -1657,18 +1693,18 @@ namespace ChilledLeves.Ui
             if (usingIceTheme)
             {
                 int textStyleCount = ThemeHelper.PushHeadingTextStyle();
-                ImGui.Text("Import Worklist from Clipboard");
+                ImGui.Text("Import Worklist from Clipboard".Loc());
                 ImGui.PopStyleColor(textStyleCount);
             }
             else
             {
-                ImGui.Text("Import Worklist from Clipboard");
+                ImGui.Text("Import Worklist from Clipboard".Loc());
             }
             
             ImGui.Separator();
             ImGui.Spacing();
             
-            ImGui.TextWrapped("Copy a worklist in JSON format to your clipboard, then click the button below to import it.");
+            ImGui.TextWrapped("Copy a worklist in JSON format to your clipboard, then click the button below to import it.".Loc());
             ImGui.Spacing();
             
             float buttonWidth = Math.Min(ImGui.GetContentRegionAvail().X * 0.7f, 250);
@@ -1682,7 +1718,7 @@ namespace ChilledLeves.Ui
                 int btnClipboardStyleCount = ThemeHelper.PushButtonStyle();
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
                 
-                if (ImGui.Button("Import from Clipboard", new Vector2(buttonWidth, buttonHeight)))
+                if (ImGui.Button("Import from Clipboard".Loc(), new Vector2(buttonWidth, buttonHeight)))
                 {
                     currentInstance.ImportFromClipboard();
                 }
@@ -1692,7 +1728,7 @@ namespace ChilledLeves.Ui
             }
             else
             {
-                if (ImGui.Button("Import from Clipboard", new Vector2(buttonWidth, buttonHeight)))
+                if (ImGui.Button("Import from Clipboard".Loc(), new Vector2(buttonWidth, buttonHeight)))
                 {
                     currentInstance.ImportFromClipboard();
                 }
@@ -1701,7 +1737,7 @@ namespace ChilledLeves.Ui
             if (ImGui.IsItemHovered())
             {
                 ImGui.BeginTooltip();
-                ImGui.Text("Import a worklist from clipboard in JSON format");
+                ImGui.Text("Import a worklist from clipboard in JSON format".Loc());
                 ImGui.EndTooltip();
             }
             
@@ -1712,12 +1748,12 @@ namespace ChilledLeves.Ui
             if (usingIceTheme)
             {
                 int textStyleCount = ThemeHelper.PushHeadingTextStyle();
-                ImGui.Text("Export Current Worklist to Clipboard");
+                ImGui.Text("Export Current Worklist to Clipboard".Loc());
                 ImGui.PopStyleColor(textStyleCount);
             }
             else
             {
-                ImGui.Text("Export Current Worklist to Clipboard");
+                ImGui.Text("Export Current Worklist to Clipboard".Loc());
             }
             
             ImGui.Spacing();
@@ -1732,7 +1768,7 @@ namespace ChilledLeves.Ui
                 ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.25f, 0.6f, 0.8f, 0.9f));
                 ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.3f, 0.7f, 0.9f, 1.0f));
                 
-                if (ImGui.Button("Copy Worklist as JSON", new Vector2(buttonWidth, buttonHeight)))
+                if (ImGui.Button("Copy Worklist as JSON".Loc(), new Vector2(buttonWidth, buttonHeight)))
                 {
                     if (hasItems)
                     {
@@ -1743,16 +1779,16 @@ namespace ChilledLeves.Ui
                 ImGui.PopStyleColor(3);
             }
             
-            if (ImGui.IsItemHovered())
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             {
                 ImGui.BeginTooltip();
                 if (hasItems)
                 {
-                    ImGui.Text("Copy as formatted JSON for sharing with others");
+                    ImGui.Text("Copy as formatted JSON for sharing with others".Loc());
                 }
                 else
                 {
-                    ImGui.Text("Add items to your worklist first");
+                    ImGui.Text("Add items to your worklist first".Loc());
                 }
                 ImGui.EndTooltip();
             }
@@ -1764,15 +1800,15 @@ namespace ChilledLeves.Ui
             if (usingIceTheme)
             {
                 int textStyleCount = ThemeHelper.PushHeadingTextStyle();
-                ImGui.Text("Saved Worklists");
+                ImGui.Text("Saved Worklists".Loc());
                 ImGui.PopStyleColor(textStyleCount);
             }
             else
             {
-                ImGui.Text("Saved Worklists");
+                ImGui.Text("Saved Worklists".Loc());
             }
             
-            float folderButtonWidth = ImGui.CalcTextSize("Open Folder").X + 20;
+            float folderButtonWidth = ImGui.CalcTextSize("Open Folder".Loc()).X + 20;
             ImGui.SameLine(ImGui.GetContentRegionAvail().X - folderButtonWidth);
             
             if (usingIceTheme)
@@ -1780,7 +1816,7 @@ namespace ChilledLeves.Ui
                 int btnFolderStyleCount = ThemeHelper.PushButtonStyle();
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4.0f);
                 
-                if (ImGui.Button("Open Folder", new Vector2(folderButtonWidth, 0)))
+                if (ImGui.Button("Open Folder".Loc(), new Vector2(folderButtonWidth, 0)))
                 {
                     currentInstance.OpenWorklistFolder();
                 }
@@ -1790,7 +1826,7 @@ namespace ChilledLeves.Ui
             }
             else
             {
-                if (ImGui.Button("Open Folder", new Vector2(folderButtonWidth, 0)))
+                if (ImGui.Button("Open Folder".Loc(), new Vector2(folderButtonWidth, 0)))
                 {
                     currentInstance.OpenWorklistFolder();
                 }
@@ -1799,7 +1835,7 @@ namespace ChilledLeves.Ui
             if (ImGui.IsItemHovered())
             {
                 ImGui.BeginTooltip();
-                ImGui.Text("Open the worklists folder in file explorer");
+                ImGui.Text("Open the worklists folder in file explorer".Loc());
                 ImGui.EndTooltip();
             }
             
@@ -1807,7 +1843,7 @@ namespace ChilledLeves.Ui
             ImGui.Spacing();
             
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted("Search:");
+            ImGui.TextUnformatted("Search:".Loc());
             ImGui.SameLine();
             
             if (usingIceTheme)
@@ -1831,11 +1867,11 @@ namespace ChilledLeves.Ui
             if (currentInstance.savedWorklists.Count == 0)
             {
                 ImGui.Spacing();
-                ImGui.TextDisabled("No saved worklists found");
+                ImGui.TextDisabled("No saved worklists found".Loc());
             }
             else
             {
-                ImGui.TextDisabled($"Showing {visibleLists} of {totalLists} worklists");
+                ImGui.TextDisabled("Showing ?? of ?? worklists".Loc(visibleLists, totalLists));
                 ImGui.Spacing();
                 
                 float remainingSpace = ImGui.GetContentRegionAvail().Y * 0.95f;
@@ -1845,20 +1881,25 @@ namespace ChilledLeves.Ui
                     ImGui.PushStyleColor(ImGuiCol.TableHeaderBg, ThemeHelper.DeepIceBlue);
                     int headerStyleCount = ThemeHelper.PushHeaderStyle();
                     
-                    if (ImGui.BeginTable("###SavedWorklistsTable", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY))
+                    // 帶 ScrollY 的表整塊不在可見範圍時 BeginTable 回 false：推彈不可只放在 true 分支裡。
+                    var savedTableOpen = ImGui.BeginTable("###SavedWorklistsTable", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY);
+                    if (savedTableOpen)
                     {
                         float nameColWidth = Math.Max(140, textLineHeight * 10);
                         float dateColWidth = Math.Max(120, textLineHeight * 7);
                         float actionColWidth = Math.Max(170, textLineHeight * 10);
                         
-                        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthFixed, nameColWidth);
-                        ImGui.TableSetupColumn("Created", ImGuiTableColumnFlags.WidthFixed, dateColWidth);
-                        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, actionColWidth);
+                        ImGui.TableSetupColumn("Name".Loc() + "###WorklistName", ImGuiTableColumnFlags.WidthFixed, nameColWidth);
+                        ImGui.TableSetupColumn("Created".Loc() + "###WorklistCreated", ImGuiTableColumnFlags.WidthFixed, dateColWidth);
+                        ImGui.TableSetupColumn("Actions".Loc() + "###WorklistActions", ImGuiTableColumnFlags.WidthFixed, actionColWidth);
                         
                         ImGui.TableHeadersRow();
-                        
-                        ImGui.PopStyleColor(headerStyleCount + 1);
-                        
+                    }
+
+                    ImGui.PopStyleColor(headerStyleCount + 1);
+
+                    if (savedTableOpen)
+                    {
                         DrawFilteredWorklistTableRows(currentInstance, textLineHeight, usingIceTheme);
                         
                         ImGui.EndTable();
@@ -1872,9 +1913,9 @@ namespace ChilledLeves.Ui
                         float dateColWidth = Math.Max(120, textLineHeight * 7);
                         float actionColWidth = Math.Max(170, textLineHeight * 10);
                         
-                        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthFixed, nameColWidth);
-                        ImGui.TableSetupColumn("Created", ImGuiTableColumnFlags.WidthFixed, dateColWidth);
-                        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, actionColWidth);
+                        ImGui.TableSetupColumn("Name".Loc() + "###WorklistName", ImGuiTableColumnFlags.WidthFixed, nameColWidth);
+                        ImGui.TableSetupColumn("Created".Loc() + "###WorklistCreated", ImGuiTableColumnFlags.WidthFixed, dateColWidth);
+                        ImGui.TableSetupColumn("Actions".Loc() + "###WorklistActions", ImGuiTableColumnFlags.WidthFixed, actionColWidth);
                         
                         ImGui.TableHeadersRow();
                         

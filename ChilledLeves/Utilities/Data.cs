@@ -59,7 +59,8 @@ public static unsafe class Data
     public static HashSet<uint> CraftFisherJobs = new() { 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     public static HashSet<int> CrafterJobList = new() { 8, 9, 10, 11, 12, 13, 14, 15 };
     public static HashSet<int> GatheringJobList = new() { 16, 17, 18 };
-    public static List<uint> VisibleLeves = new List<uint>();
+    // 只拿來數「顯示中幾筆」，篩選時每筆查兩次：用 HashSet 免得每幀 O(n²)。
+    public static HashSet<uint> VisibleLeves = new HashSet<uint>();
     public static HashSet<uint> IshgardTurnin = new() { 153, 151, 154, 156, 155, 152, 157 };
     public static HashSet<uint> KuganeTurnin = new() { 159, 161, 162, 171, 172, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194 };
     public static HashSet<uint> CrystariumTurnin = new() { 195, 196, 199, 200, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228 };
@@ -1106,8 +1107,8 @@ public static unsafe class Data
             Name = NPCName(1018999), // Geimrael
             ZoneID = 628,
             Aetheryte = 111,
-            NPCInteractZone = new Vector3 (20.61f, 0.00f, -77.82f),
-            NPCLocation = new Vector3(23.67f, -8.06f, -81.38f),
+            NPCInteractZone = new Vector3 (20.48f, 0.00f, -77.88f),
+            NPCLocation = new Vector3(23.67f, -0.00f, -81.38f),
             Mount = false,
             RequiredQuestId = 0,
             flagX = 23.666687f, flagZ = 81.3764f,
@@ -3127,6 +3128,22 @@ public static unsafe class Data
     {
         public uint LeveID { get; set; }
         public int InputValue { get; set; }
+
+        /// <summary>
+        /// 從外部讀進來的清單（設定檔、存檔、剪貼簿）整理成可直接用的清單：一律是新物件、沒有空項目、同一張理符只留第一筆、
+        /// 次數落在滑桿的 1～100。理符在不在這個用戶端由呼叫端另外比對。
+        /// </summary>
+        public static List<LeveEntry> Sanitize(IEnumerable<LeveEntry?>? entries)
+        {
+            var result = new List<LeveEntry>();
+            var seen = new HashSet<uint>();
+            foreach (var entry in entries ?? [])
+            {
+                if (entry != null && seen.Add(entry.LeveID))
+                    result.Add(new LeveEntry { LeveID = entry.LeveID, InputValue = Math.Clamp(entry.InputValue, 1, 100) });
+            }
+            return result;
+        }
     }
 
     public class LeveFilterSettings

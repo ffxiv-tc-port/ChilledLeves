@@ -20,10 +20,11 @@ namespace ChilledLeves.Scheduler.Tasks
 
         internal static void Enqueue(uint npcID, int classButton)
         {
+            P.taskManager.Enqueue(() => { GuildLeve.LastSelectedLeveId = 0; }, "Reset leve selection");
             TaskInteract.Enqueue(npcID);
             P.taskManager.Enqueue(() => UpdateViableLeves(), "updating Viable Leves");
             P.taskManager.Enqueue(() => GrabLeveMulti(npcID, classButton), "Grabbing multiple leves", DConfig);
-            P.taskManager.Enqueue(() => LeaveLeveVendor(npcID), "Leaving Leve Vendor", DConfig);
+            P.taskManager.Enqueue(() => TaskGrabLeve.LeaveLeveVendor(npcID), "Leaving Leve Vendor", DConfig);
             P.taskManager.Enqueue(() => PlayerNotBusy(), "Waiting for player to not be busy", DConfig);
         }
 
@@ -34,8 +35,7 @@ namespace ChilledLeves.Scheduler.Tasks
             {
                 if (!ViableLeves.ContainsKey(leve.LeveID))
                 {
-                    string leveName = LeveDictionary[leve.LeveID].LeveName;
-                    ViableLeves.Add(leve.LeveID, leveName);
+                    ViableLeves.Add(leve.LeveID, LeveDictionary[leve.LeveID].LeveName);
                 }
             }
         }
@@ -55,14 +55,14 @@ namespace ChilledLeves.Scheduler.Tasks
             {
                 if (EzThrottler.Throttle("Opening the Levequests Window", 100))
                 {
-                    GenericHandlers.FireCallback("SelectString", true, classButton);
+                    GenericHandlers.FireNpcMenu(npcID, "理符類別", classButton);
                 }
             }
             else if (TryGetAddonByName<AtkUnitBase>("SelectYesno", out var SelectYesno) && IsAddonReady(SelectYesno))
             {
                 if (EzThrottler.Throttle("Accepting the leve", 500))
                 {
-                    GenericHandlers.FireCallback("SelectYesno", true, 0);
+                    GenericHandlers.FireSelectYesno("一次接多張理符");
                 }
             }
             else if (TryGetAddonMaster<GuildLeve>("GuildLeve", out var m) && m.IsAddonReady)
@@ -73,35 +73,41 @@ namespace ChilledLeves.Scheduler.Tasks
                 {
                     var compareInfo = CultureInfo.InvariantCulture.CompareInfo;
                     var compareOptions = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace;
-                    var leveMatch = ViableLeves.FirstOrDefault(v =>
-                        compareInfo.Compare(v.Value, l.Name, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0);
+                    // 先把這一列對回理符 ID 再查工作清單：同名理符不能只靠名稱挑工作清單裡的第一張。
+                    var listedId = ResolveListedLeveId(l.Name, l.Level, npcID);
+                    var leveMatch = listedId != 0 && ViableLeves.TryGetValue(listedId, out var viableName)
+                        ? new KeyValuePair<uint, string>(listedId, viableName)
+                        : default;
 
                     if (!leveMatch.Equals(default(KeyValuePair<uint, string>))) // If a match is found/that it didn't find one, and you haven't accepted the quest yet
                     {
-                        PluginVerbos($"Leve: {leveMatch.Value} [{leveMatch.Key}] was found");
+                        if (LogGate.VerboseEnabled)
+                            PluginVerbos($"Leve: {leveMatch.Value} [{leveMatch.Key}] was found");
                         var leveId = leveMatch.Key;
                         var leveName = leveMatch.Value;
                         var itemId = CraftDictionary[leveId].ItemID;
                         var itemAmountRequired = CraftDictionary[leveId].TurninAmount;
                         var itemAmountHave = GetItemCount((int)itemId);
 
-                        if (GenericThrottle)
+                        // GenericThrottle 必須先判：它是共用的節流計數，關掉記錄也要照常消耗。
+                        if (GenericThrottle && LogGate.VerboseEnabled)
                             PluginVerbos($"Leve {leveMatch.Value}: Accepted? {IsAccepted(leveId)}");
                         // if 3 <= 2
-                        if (itemAmountRequired <= itemAmountHave && !IsAccepted(leveId) && Allowances > 0)
+                        if (itemAmountRequired <= itemAmountHave && !IsAccepted(leveId) && LeveDictionary[leveId].AllowanceCost <= Allowances)
                         {
-                            if (GenericThrottle)
+                            if (GenericThrottle && LogGate.VerboseEnabled)
                             PluginVerbos($"Leve: {leveName} [{leveId}] has not been picked up yet");
 
                             foundLeve = true;
                             if (TryGetAddonMaster<AddonMaster.JournalDetail>("JournalDetail", out var det) && det.IsAddonReady)
                             {
                                 var currentJournalName = GetNodeText("JournalDetail", 19);
-                                if (compareInfo.Compare(currentJournalName, leveName, compareOptions) != 0)
+                                if (compareInfo.Compare(currentJournalName, leveName, compareOptions) != 0
+                                    || (IsSharedLeveName(leveName) && GuildLeve.LastSelectedLeveId != leveId))
                                 {
                                     if (EzThrottler.Throttle("Selecting the Leve"))
                                     {
-                                        l.Select();
+                                        l.Select(leveId);
                                         PluginVerbos($"Selecting leve: {leveName}");
                                     }
                                 }
@@ -127,39 +133,6 @@ namespace ChilledLeves.Scheduler.Tasks
             }
 
             return IsAllAccepted;
-        }
-
-        internal static unsafe bool? LeaveLeveVendor(uint npcID)
-        {
-            var leaveButton = LeveNPCDict[npcID].LeaveButton;
-
-            if (TryGetAddonByName<AtkUnitBase>("SelectString", out var LeveWindow) && IsAddonReady(LeveWindow))
-            {
-                if (EzThrottler.Throttle("Leaving Leve Person", 500))
-                {
-                    GenericHandlers.FireCallback("SelectString", true, leaveButton);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("GuildLeve", out var GuildLeve) && IsAddonReady(GuildLeve))
-            {
-                if (EzThrottler.Throttle("Leaving Journal Window", 500))
-                {
-                    GenericHandlers.FireCallback("GuildLeve", true, -1);
-                }
-            }
-            else if (TryGetAddonByName<AtkUnitBase>("Talk", out var TalkAddon) && IsAddonActive("Talk"))
-            {
-                if (EzThrottler.Throttle("Talk Box", 100))
-                {
-                    GenericHandlers.FireCallback("Talk", true, 0);
-                }
-            }
-            else if (PlayerNotBusy())
-            {
-                return true;
-            }
-
-            return false;
         }
     }
 }

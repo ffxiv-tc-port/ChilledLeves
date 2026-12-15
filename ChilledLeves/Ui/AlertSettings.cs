@@ -1,24 +1,21 @@
 ﻿using ChilledLeves.Utilities;
+using Dalamud.Interface.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using TcUiKit;
 
 namespace ChilledLeves.Ui
 {
     internal class AlertSettings : Window
     {
-        public AlertSettings() : base("Chilled Leves Alert Settings ###ChilledLevesAlertSettings")
+        public AlertSettings() : base($"{"Chilled Leves Alert Settings".Loc()} ###ChilledLevesAlertSettings")
         {
             Flags = ImGuiWindowFlags.None;
 
-            SizeConstraints = new()
-            {
-                MinimumSize = new Vector2(300, 300),
-                MaximumSize = new Vector2(2000, 2000),
-            };
             P.windowSystem.AddWindow(this);
         }
 
@@ -29,6 +26,17 @@ namespace ChilledLeves.Ui
 
         bool blacklist = C.blacklistFeature;
         bool whitelist = C.whitelistFeature;
+
+        public override void PreDraw()
+        {
+            base.PreDraw();
+            // Window 套用 SizeConstraints 時會再乘 GlobalScale，這裡先除掉，只留字級比。
+            SizeConstraints = new()
+            {
+                MinimumSize = new Vector2(300, 300).Scale() / ImGuiHelpers.GlobalScale,
+                MaximumSize = new Vector2(2000, 2000).Scale() / ImGuiHelpers.GlobalScale,
+            };
+        }
 
         public override void Draw()
         {
@@ -42,7 +50,7 @@ namespace ChilledLeves.Ui
                 C.Save();
             }
 
-            if (ImGui.RadioButton("Blacklist", blacklist))
+            if (ImGui.RadioButton("Blacklist".Loc(), blacklist))
             {
                 whitelist = false;
                 C.whitelistFeature = whitelist;
@@ -53,15 +61,13 @@ namespace ChilledLeves.Ui
             }
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled("(?)");
-            if (ImGui.IsItemHovered())
+            if (TcUi.InfoMarker(sameLine: false))
             {
-                ImGui.BeginTooltip();
-                ImGui.Text("Will have it alert for all characters except the ones in the blacklist");
-                ImGui.EndTooltip();
+                using var tip = TcUi.BeginTooltip();
+                ImGui.Text("Will have it alert for all characters except the ones in the blacklist".Loc());
             }
 
-            if (ImGui.RadioButton("Whitelist", whitelist))
+            if (ImGui.RadioButton("Whitelist".Loc(), whitelist))
             {
                 whitelist = true;
                 C.whitelistFeature = whitelist;
@@ -72,12 +78,10 @@ namespace ChilledLeves.Ui
             }
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled("(?)");
-            if (ImGui.IsItemHovered())
+            if (TcUi.InfoMarker(sameLine: false))
             {
-                ImGui.BeginTooltip();
-                ImGui.Text("Will ONLY alert for the characters in the whitelist");
-                ImGui.EndTooltip();
+                using var tip = TcUi.BeginTooltip();
+                ImGui.Text("Will ONLY alert for the characters in the whitelist".Loc());
             }
 
             NotificationAlerts();
@@ -88,10 +92,10 @@ namespace ChilledLeves.Ui
             else if (whitelist)
                 list = "whitelist";
 
-            if (ImGui.Button($"Add character to {list}"))
+            if (ImGui.Button("Add character to ??".Loc(list.Loc()) + "###AddCharacterToList"))
             {
-                var character = Svc.ClientState.LocalPlayer.Name.ToString();
-                var id = Svc.ClientState.LocalContentId;
+                var character = Svc.Objects.LocalPlayer.Name.ToString();
+                var id = Svc.PlayerState.ContentId;
 
                 if (whitelist && !C.whitelistCharacters.ContainsKey(id))
                     C.whitelistCharacters.Add(id, character);
@@ -146,7 +150,7 @@ namespace ChilledLeves.Ui
         private bool PlaySound = C.PlaySound;
         private bool ShowWindow = C.ShowOverlayAlert;
         private readonly Sounds[] soundValues = Enum.GetValues(typeof(Sounds)).Cast<Sounds>().ToArray();
-        private readonly string[] soundNames = Enum.GetValues(typeof(Sounds)).Cast<Sounds>().Select(s => s.ToName()).ToArray();
+        private readonly string[] soundNames = Enum.GetValues(typeof(Sounds)).Cast<Sounds>().Select(s => s.ToName().Loc()).ToArray();
 
         private bool SendChat = C.SendChat;
         private int LeveNotificationAmount = C.LeveAlertAmount;
@@ -164,7 +168,7 @@ namespace ChilledLeves.Ui
             }
             ImGui.AlignTextToFramePadding();
             ImGui.SameLine();
-            ImGui.Text("Sound Effect");
+            ImGui.Text("Sound Effect".Loc());
             if (PlaySound)
             {
                 ImGui.SameLine();
@@ -188,7 +192,7 @@ namespace ChilledLeves.Ui
                 }
             }
             ImGui.SameLine();
-            ImGui.Text($"Chat Notification");
+            ImGui.Text("Chat Notification".Loc());
 
             if (ImGui.Checkbox("###ShowAlertWindow", ref ShowWindow))
             {
@@ -199,19 +203,17 @@ namespace ChilledLeves.Ui
                 }
             }
             ImGui.SameLine();
-            ImGui.Text("Show Alert Window");
+            ImGui.Text("Show Alert Window".Loc());
 
             ImGui.Spacing();
 
-            ImGui.Text("Leve Notification Amount");
+            ImGui.Text("Leve Notification Amount".Loc());
             ImGui.SameLine();
-            ImGui.TextDisabled("(?)");
-            if (ImGui.IsItemHovered())
+            if (TcUi.InfoMarker(sameLine: false))
             {
-                ImGui.BeginTooltip();
-                ImGui.Text("Amount that you want the notification to go off on.");
-                ImGui.Text("Will alert you when your current leves is at or above this amount.");
-                ImGui.EndTooltip();
+                using var tip = TcUi.BeginTooltip();
+                ImGui.Text("Amount that you want the notification to go off on.".Loc());
+                ImGui.Text("Will alert you when your current leves is at or above this amount.".Loc());
             }
             if (ImGui.SliderInt("###LeveAmount", ref LeveNotificationAmount, 1, 100))
             {

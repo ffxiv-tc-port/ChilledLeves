@@ -81,6 +81,21 @@ public class Config : IEzConfig
     public bool whitelistFeature { get; set; } = false;
     public bool blacklistFeature { get; set; } = true;
 
+    /// <summary>設定檔明寫 null 的集合與文字補回空值、工作清單整理過：之後的程式一律直接用，不再各自判空。載入後只呼叫一次。</summary>
+    internal void SanitizeAfterLoad()
+    {
+        workList = LeveEntry.Sanitize(workList);
+        NameFilter ??= "";
+        SelectedNpcName ??= "";
+        LocationName ??= "";
+        ClassSelected ??= "";
+        RunUntilSelected ??= "Lv.";
+        FavoriteLeves ??= [];
+        LevePriority ??= [];
+        whitelistCharacters ??= [];
+        blacklistCharacters ??= [];
+    }
+
     public void Save()
     {
         RefreshJobFilter();
