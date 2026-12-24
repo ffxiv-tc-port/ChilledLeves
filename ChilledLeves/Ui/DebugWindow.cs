@@ -51,7 +51,8 @@ internal class DebugWindow : Window
                 ("Fish Peeps", FisherTurnin, null, true),
                 ("Leve Vendor Info", LeveVendor, null, true),
                 ("Gathering Debug", GatheringTest, null, true),
-                ("Crafting Debug", CraftingDebug, null, true)
+                ("Crafting Debug", CraftingDebug, null, true),
+                ("Battle Leve Diag", BattleLeveWindow.DrawDiagnostics, null, true)
         );
     }
 

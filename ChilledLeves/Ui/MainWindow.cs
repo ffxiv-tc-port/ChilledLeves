@@ -219,6 +219,10 @@ namespace ChilledLeves.Ui
                 {
                     P.gatherModeUi.IsOpen = !P.gatherModeUi.IsOpen;
                 }
+                if (ImGui.Button("Battle Leves (display only)".Loc(), new Vector2(ImGui.GetContentRegionAvail().X, textLineHeight * 1.5f)))
+                {
+                    P.battleLeveWindow.IsOpen = !P.battleLeveWindow.IsOpen;
+                }
 
                 // Theme Toggle
                 ImGui.Spacing();

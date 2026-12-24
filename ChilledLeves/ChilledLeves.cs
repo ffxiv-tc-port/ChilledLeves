@@ -23,6 +23,7 @@ public sealed class ChilledLeves : IDalamudPlugin
     internal GatherModeUi gatherModeUi;
     internal AlertWindow alertUi; 
     internal AlertSettings alertSettings;
+    internal BattleLeveWindow battleLeveWindow;
 
     // Taskmanager from Ecommons
     internal TaskManager taskManager;
@@ -69,6 +70,7 @@ public sealed class ChilledLeves : IDalamudPlugin
         gatherModeUi = new();
         alertUi = new();
         alertSettings = new();
+        battleLeveWindow = new();
 
         // 佇列要在下面的 Tick 之前訂閱 Framework.Update：任務在同一幀先跑，StuckStop 的要求才趕得上同一幀的 ProcessPending。
         taskManager = new(new(abortOnTimeout: true, timeLimitMS: 20000, showDebug: LogGate.DebugEnabled)
@@ -93,6 +95,7 @@ public sealed class ChilledLeves : IDalamudPlugin
             "/chilledleves s|settings - Opens the worklist menu".Loc(),
             "/leveitalone - alias".Loc()));
         EzCmd.Add("/leveitalone", OnCommand);
+        BattleLeveDiag.Init();
         Svc.Framework.Update += Tick;
         stopAllIpc = new();
     }
@@ -115,6 +118,7 @@ public sealed class ChilledLeves : IDalamudPlugin
         YesAlreadyManager.Tick();
         AlignCameraManager.Tick();
         SoundAlert.Tick();
+        BattleLeveDiag.Tick();
     }
 
     public void Dispose()
@@ -133,6 +137,7 @@ public sealed class ChilledLeves : IDalamudPlugin
         // 拆掉 AddonPressGuard 掛在 AddonLifecycle 上的解除封鎖監聽器，
         // 不留任何指向本組件的委派（否則熱重載後仍會被叫到）。
         Safe(Scheduler.Handlers.AddonPressGuard.ForceTeardown);
+        Safe(BattleLeveDiag.Dispose);
         Safe(EzIpcFailureLog.Disable);
         // 🔴 一定要在 ECommonsMain.Dispose() **之前**:還原要靠 EzIPC 的委派打回 vnavmesh,
         //    ECommons 收掉之後那些委派就不保證還能用了(而且失敗是靜默的)。
