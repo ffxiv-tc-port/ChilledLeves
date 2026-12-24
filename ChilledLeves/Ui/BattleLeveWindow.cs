@@ -145,7 +145,8 @@ internal class BattleLeveWindow : Window
         }
 
         ImGui.Separator();
-        var director = BattleLeveDiag.ReadDirector(out var directorAddress);
+        var director = BattleLeveDiag.ReadDirector(out var directorAddress, out var contentInfo);
+        ImGui.TextDisabled(contentInfo);
         if (director == null)
         {
             ImGui.TextDisabled("BattleLeveDirector: not present".Loc());
@@ -156,9 +157,7 @@ internal class BattleLeveWindow : Window
             ImGui.TextUnformatted($"recLv={director.RecommendedLevel} maxDiff={director.MaxDifficulty} jobLv={director.ClassJobLevel} eventItem={director.EventItemId} start={director.StartTs} end={director.EndTs}");
             ImGui.TextWrapped($"todoSeq=[{director.ToDoSequence}] objectives=[{director.ObjectiveIds}]");
             ImGui.TextWrapped($"leveData=[{director.LeveData}]");
-            ImGui.TextWrapped($"inToDo={director.ShownInToDo} 「{director.ToDoTitle}」「{director.ToDoObjective}」");
-            if (director.OtherDirectors.Length > 0)
-                ImGui.TextDisabled($"others=[{director.OtherDirectors}]");
+            ImGui.TextWrapped($"todos=[{director.ToDos}]");
         }
 
         ImGui.Separator();

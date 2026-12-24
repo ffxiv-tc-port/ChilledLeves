@@ -5,7 +5,6 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Memory;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
-using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using System.Collections.Generic;
 using System.Text;
@@ -18,7 +17,7 @@ namespace ChilledLeves.Utilities;
 
 /// <summary>
 /// 戰鬥理符的唯讀診斷：只讀、不選目標、不送動作、不移動。給「理符怪怎麼辨識」收實機證據用。
-/// 契約：只在框架執行緒呼叫；每次重查 QuestManager／DirectorModule／物件表，只抄值，原生位址只在同一次掃描內做等值比較。
+/// 契約：只在框架執行緒呼叫；每次重查 QuestManager／content director／物件表，只抄值，原生位址只在同一次掃描內做等值比較。
 /// Information 只在值變化時寫（理符欄位、director、附近 NPC 各自比對上一次）；沒有已接的戰鬥理符時只剩每秒一次 16 格掃描。
 /// </summary>
 public static unsafe class BattleLeveDiag
@@ -59,12 +58,9 @@ public static unsafe class BattleLeveDiag
         public string ToDoSequence = "";
         public string ObjectiveIds = "";
         public string LeveData = "";
-        public bool ShownInToDo;
-        public string ToDoTitle = "";
-        public string ToDoObjective = "";
-        public string OtherDirectors = "";
+        public string ToDos = "";
 
-        public string Signature => $"eventId=0x{EventId:X8} leve={LeveId} rule={Rule} variant={Variant} seq={Sequence} recLv={RecommendedLevel} maxDiff={MaxDifficulty} jobLv={ClassJobLevel} eventItem={EventItemId} todoSeq=[{ToDoSequence}] objectives=[{ObjectiveIds}] leveData=[{LeveData}] inToDo={ShownInToDo} todo=「{ToDoTitle}」「{ToDoObjective}」";
+        public string Signature => $"eventId=0x{EventId:X8} leve={LeveId} rule={Rule} variant={Variant} seq={Sequence} recLv={RecommendedLevel} maxDiff={MaxDifficulty} jobLv={ClassJobLevel} eventItem={EventItemId} todoSeq=[{ToDoSequence}] objectives=[{ObjectiveIds}] leveData=[{LeveData}] todos=[{ToDos}]";
     }
 
     public sealed class MobSnap
@@ -100,6 +96,7 @@ public static unsafe class BattleLeveDiag
     private static long nextMobScan;
     private static readonly Dictionary<ushort, LeveSlot> leveState = new();
     private static string directorSig = "";
+    private static string contentSig = "";
     private static readonly Dictionary<uint, string> mobSigs = new();
     private static uint mobTerritory;
     private static bool active;
@@ -153,14 +150,23 @@ public static unsafe class BattleLeveDiag
         var slots = ReadLeveSlots();
         LogLeveChanges(slots);
 
-        var director = ReadDirector(out var directorAddress);
+        // 沒有已接的戰鬥理符就不會有理符 director：不呼叫原生函式，也不在副本裡寫 content director 的行。
+        nint directorAddress = 0;
+        var contentInfo = "";
+        var director = slots.Count > 0 ? ReadDirector(out directorAddress, out contentInfo) : null;
+        if (contentInfo != contentSig)
+        {
+            if (contentInfo.Length > 0)
+                Svc.Log.Information($"[ChilledLeves] 戰鬥理符診斷：{contentInfo}");
+            contentSig = contentInfo;
+        }
         var sig = director?.Signature ?? "";
         if (sig != directorSig)
         {
             if (director == null)
                 Svc.Log.Information("[ChilledLeves] 戰鬥理符診斷：BattleLeveDirector 消失");
             else
-                Svc.Log.Information($"[ChilledLeves] 戰鬥理符診斷：BattleLeveDirector {(directorSig.Length == 0 ? "出現" : "變化")}：{sig} start={director.StartTs} end={director.EndTs} others=[{director.OtherDirectors}]");
+                Svc.Log.Information($"[ChilledLeves] 戰鬥理符診斷：BattleLeveDirector {(directorSig.Length == 0 ? "出現" : "變化")}：{sig} start={director.StartTs} end={director.EndTs}");
             directorSig = sig;
         }
 
@@ -243,34 +249,33 @@ public static unsafe class BattleLeveDiag
     }
 
     /// <param name="address">只供同一次掃描內與物件的 EventHandler 做等值比較，不可保存。</param>
-    public static DirectorSnap? ReadDirector(out nint address)
+    /// <param name="contentInfo">GetContentDirector 的結果描述；不是理符 director 時也是證據。</param>
+    /// <remarks>只走 GetContentDirector／GetDirectorTodos（艦隊正式功能用過的路徑），不掃 DirectorModule。</remarks>
+    public static DirectorSnap? ReadDirector(out nint address, out string contentInfo)
     {
         address = 0;
+        contentInfo = "沒有 content director";
         var ef = EventFramework.Instance();
         if (ef == null)
             return null;
-        BattleLeveDirector* found = null;
-        var others = new StringBuilder();
-        foreach (var p in ef->DirectorModule.DirectorList.AsSpan())
-        {
-            var d = p.Value;
-            if (d == null)
-                continue;
-            var eid = ((EventHandler*)d)->Info.EventId;
-            if (eid.ContentId == EventHandlerContent.BattleLeveDirector && found == null)
-                found = (BattleLeveDirector*)d;
-            else
-                others.Append($"0x{eid.Id:X8} ");
-        }
-        if (found == null)
+        var content = ef->GetContentDirector();
+        if (content == null)
             return null;
+        var eid = ((EventHandler*)content)->Info.EventId;
+        if (eid.ContentId != EventHandlerContent.BattleLeveDirector)
+        {
+            contentInfo = $"content director 不是理符 director（EventId=0x{eid.Id:X8}，ContentId=0x{(ushort)eid.ContentId:X4}）";
+            return null;
+        }
+        contentInfo = $"content director 是理符 director（EventId=0x{eid.Id:X8}）";
+        var found = (BattleLeveDirector*)content;
         address = (nint)found;
 
         var dir = (Director*)found;
         var leveDir = (LeveDirector*)found;
         var snap = new DirectorSnap
         {
-            EventId = ((EventHandler*)found)->Info.EventId.Id,
+            EventId = eid.Id,
             LeveId = leveDir->LeveId,
             Rule = found->Rule,
             Variant = found->Variant,
@@ -281,7 +286,6 @@ public static unsafe class BattleLeveDiag
             EventItemId = dir->EventItemId,
             StartTs = dir->DirectorStartTimestamp,
             EndTs = dir->DirectorEndTimestamp,
-            OtherDirectors = others.ToString().TrimEnd(),
         };
         snap.ToDoSequence = string.Join(",", found->ToDoSequence.ToArray());
         snap.ObjectiveIds = string.Join(",", found->ObjectiveIds.ToArray());
@@ -296,12 +300,19 @@ public static unsafe class BattleLeveDiag
         }
         snap.LeveData = data.ToString().TrimEnd();
 
-        var ui = UIState.Instance();
-        if (ui != null && ui->DirectorTodo.Director == dir)
+        var todos = content->GetDirectorTodos();
+        if (todos != null)
         {
-            snap.ShownInToDo = true;
-            snap.ToDoTitle = MemoryHelper.ReadSeString(&ui->DirectorTodo.Title).TextValue.ReplaceLineEndings(" ");
-            snap.ToDoObjective = MemoryHelper.ReadSeString(&ui->DirectorTodo.Objective).TextValue.ReplaceLineEndings(" ");
+            var sb = new StringBuilder();
+            var count = Math.Min(todos->Count, 16);
+            for (var i = 0; i < count; i++)
+            {
+                ref var t = ref (*todos)[i];
+                if (!t.Enabled)
+                    continue;
+                sb.Append($"#{i}:「{t.Text.ToString().ReplaceLineEndings(" ")}」{t.CurrentCount}/{t.NeededCount} type={t.Type} done={t.Complete} ");
+            }
+            snap.ToDos = sb.ToString().TrimEnd();
         }
         return snap;
     }
