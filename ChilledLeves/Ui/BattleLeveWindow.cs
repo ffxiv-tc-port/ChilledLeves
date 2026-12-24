@@ -154,10 +154,11 @@ internal class BattleLeveWindow : Window
         else
         {
             ImGui.TextUnformatted($"BattleLeveDirector: eventId=0x{director.EventId:X8} leve={director.LeveId} rule={director.Rule}({BattleLeveData.RuleDisplayName((uint)director.Rule)}) variant={director.Variant} seq={director.Sequence}");
-            ImGui.TextUnformatted($"recLv={director.RecommendedLevel} maxDiff={director.MaxDifficulty} jobLv={director.ClassJobLevel} eventItem={director.EventItemId} start={director.StartTs} end={director.EndTs}");
+            ImGui.TextUnformatted($"maxDiff={director.MaxDifficulty} jobLv={director.ClassJobLevel} eventItem={director.EventItemId} start={director.StartTs} end={director.EndTs}");
             ImGui.TextWrapped($"todoSeq=[{director.ToDoSequence}] objectives=[{director.ObjectiveIds}]");
             ImGui.TextWrapped($"leveData=[{director.LeveData}]");
             ImGui.TextWrapped($"todos=[{director.ToDos}]");
+            ImGui.TextWrapped($"_ToDoList: {BattleLeveDiag.ReadToDoListText()}");
         }
 
         ImGui.Separator();

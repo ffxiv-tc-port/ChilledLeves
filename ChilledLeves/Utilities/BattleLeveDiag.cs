@@ -49,7 +49,6 @@ public static unsafe class BattleLeveDiag
         public int Rule;
         public byte Variant;
         public byte Sequence;
-        public ushort RecommendedLevel;
         public int MaxDifficulty;
         public int ClassJobLevel;
         public uint EventItemId;
@@ -60,7 +59,7 @@ public static unsafe class BattleLeveDiag
         public string LeveData = "";
         public string ToDos = "";
 
-        public string Signature => $"eventId=0x{EventId:X8} leve={LeveId} rule={Rule} variant={Variant} seq={Sequence} recLv={RecommendedLevel} maxDiff={MaxDifficulty} jobLv={ClassJobLevel} eventItem={EventItemId} todoSeq=[{ToDoSequence}] objectives=[{ObjectiveIds}] leveData=[{LeveData}] todos=[{ToDos}]";
+        public string Signature => $"eventId=0x{EventId:X8} leve={LeveId} rule={Rule} variant={Variant} seq={Sequence} maxDiff={MaxDifficulty} jobLv={ClassJobLevel} eventItem={EventItemId} todoSeq=[{ToDoSequence}] objectives=[{ObjectiveIds}] leveData=[{LeveData}] todos=[{ToDos}]";
     }
 
     public sealed class MobSnap
@@ -166,7 +165,7 @@ public static unsafe class BattleLeveDiag
             if (director == null)
                 Svc.Log.Information("[ChilledLeves] 戰鬥理符診斷：BattleLeveDirector 消失");
             else
-                Svc.Log.Information($"[ChilledLeves] 戰鬥理符診斷：BattleLeveDirector {(directorSig.Length == 0 ? "出現" : "變化")}：{sig} start={director.StartTs} end={director.EndTs}");
+                Svc.Log.Information($"[ChilledLeves] 戰鬥理符診斷：BattleLeveDirector {(directorSig.Length == 0 ? "出現" : "變化")}：{sig} start={director.StartTs} end={director.EndTs} 任務欄文字：{ReadToDoListText()}");
             directorSig = sig;
         }
 
@@ -280,7 +279,6 @@ public static unsafe class BattleLeveDiag
             Rule = found->Rule,
             Variant = found->Variant,
             Sequence = dir->Sequence,
-            RecommendedLevel = found->RecommendedLevel,
             MaxDifficulty = leveDir->MaxDifficulty,
             ClassJobLevel = leveDir->ClassJobLevel,
             EventItemId = dir->EventItemId,
@@ -310,7 +308,7 @@ public static unsafe class BattleLeveDiag
                 ref var t = ref (*todos)[i];
                 if (!t.Enabled)
                     continue;
-                sb.Append($"#{i}:「{t.Text.ToString().ReplaceLineEndings(" ")}」{t.CurrentCount}/{t.NeededCount} type={t.Type} done={t.Complete} ");
+                sb.Append($"#{i}:{t.CurrentCount}/{t.NeededCount} type={t.Type} done={t.Complete} ");
             }
             snap.ToDos = sb.ToString().TrimEnd();
         }
@@ -463,6 +461,15 @@ public static unsafe class BattleLeveDiag
                 Svc.Log.Information($"[ChilledLeves] 戰鬥理符診斷：讀視窗文字失敗，本次載入不再記這類錯誤：{e.GetType().Name}: {e.Message}");
             }
         }
+    }
+
+    /// <summary>任務欄文字只從 _ToDoList 視窗的文字節點讀（不讀 DirectorTodo 的字串）；讀不到回「?」。</summary>
+    public static string ReadToDoListText()
+    {
+        if (!TryGetAddonByName<AtkUnitBase>("_ToDoList", out var addon) || !IsAddonReady(addon))
+            return "?";
+        var text = ReadAddonText(addon);
+        return text.Length == 0 ? "?" : text;
     }
 
     /// <summary>AtkValues 的字串＋頂層與第一層元件的文字節點；有上界、只讀當下這一幀。</summary>
