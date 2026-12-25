@@ -177,7 +177,7 @@ public static unsafe class BattleLeveDiag
                 : "[ChilledLeves] 戰鬥理符診斷：停止記錄（已接清單沒有戰鬥理符、也沒有 BattleLeveDirector）");
 
         var territory = Svc.ClientState.TerritoryType;
-        var wantMobs = director != null || slots.Any(s => BattleLeveData.ById.TryGetValue(s.LeveId, out var r) && r.StartTerritory == territory);
+        var wantMobs = director != null || AnySlotStartsIn(slots, territory);
         if (wantMobs != mobScanOn)
         {
             mobScanOn = wantMobs;
@@ -222,6 +222,15 @@ public static unsafe class BattleLeveDiag
             });
         }
         return list;
+    }
+
+    // 從 TickCore 抽出：在那裡用 lambda 捕獲 territory，閉包會在方法入口（節流早退之前）每幀配置。
+    private static bool AnySlotStartsIn(List<LeveSlot> slots, ushort territory)
+    {
+        foreach (var s in slots)
+            if (BattleLeveData.ById.TryGetValue(s.LeveId, out var r) && r.StartTerritory == territory)
+                return true;
+        return false;
     }
 
     private static void LogLeveChanges(List<LeveSlot> slots)
